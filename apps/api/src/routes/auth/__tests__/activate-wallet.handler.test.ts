@@ -89,10 +89,16 @@ describe('activateWalletHandler', () => {
   });
 
   it('returns 401 when Pollar session verification fails', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({
-      ok: false,
-      status: 401,
-    }));
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: { claimPollarWalletActivationRequest: [{ generation: '1' }] } }),
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+      }),
+    );
 
     const res = mockRes();
     await activateWalletHandler(
@@ -105,10 +111,15 @@ describe('activateWalletHandler', () => {
   });
 
   it('rejects a wallet that does not match the verified Pollar session', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ success: true, content: { wallet: { address: 'GOTHERADDRESS' } } }),
-    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: { claimPollarWalletActivationRequest: [{ generation: '1' }] } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ success: true, content: { wallet: { address: 'GOTHERADDRESS' } } }),
+      });
     vi.stubGlobal('fetch', fetchMock);
 
     const res = mockRes();
@@ -117,12 +128,18 @@ describe('activateWalletHandler', () => {
       res as unknown as Response,
     );
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(res._status).toBe(403);
   });
 
   it('stores the matching verified Pollar wallet and returns it', async () => {
     const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: { claimPollarWalletActivationRequest: [{ generation: '1' }] },
+        }),
+      })
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -134,7 +151,11 @@ describe('activateWalletHandler', () => {
         ok: true,
         json: async () => ({
           data: {
-            insert_user_wallets_one: { id: 'w1', wallet_address: 'GTESTADDRESS' },
+            activatePollarWallet: [{
+              generation: '1',
+              result: 'activated',
+              wallet_id: 'w1',
+            }],
           },
         }),
       });
@@ -147,7 +168,7 @@ describe('activateWalletHandler', () => {
     );
 
     expect(fetchMock).toHaveBeenNthCalledWith(
-      1,
+      2,
       'https://server.api.pollar.xyz/v1/tokens/verify',
       expect.objectContaining({
         method: 'POST',
@@ -158,14 +179,21 @@ describe('activateWalletHandler', () => {
         body: JSON.stringify({ token: 'pollar-token' }),
       }),
     );
-    expect(fetchMock.mock.calls[0][1]?.headers).not.toHaveProperty('Authorization');
-    const hasuraRequest = JSON.parse(
-      fetchMock.mock.calls[1][1]?.body as string,
+    const claimRequest = JSON.parse(
+      fetchMock.mock.calls[0][1]?.body as string,
     ) as { query: string; variables: Record<string, unknown> };
-    expect(hasuraRequest.query.indexOf('update_user_wallets')).toBeLessThan(
-      hasuraRequest.query.indexOf('insert_user_wallets_one'),
-    );
-    expect(hasuraRequest.variables).toEqual({ userId: 'uid-1', address: 'GTESTADDRESS' });
+    expect(claimRequest.query).toContain('claimPollarWalletActivationRequest');
+    expect(claimRequest.variables).toEqual({ userId: 'uid-1' });
+    expect(fetchMock.mock.calls[1][1]?.headers).not.toHaveProperty('Authorization');
+    const hasuraRequest = JSON.parse(
+      fetchMock.mock.calls[2][1]?.body as string,
+    ) as { query: string; variables: Record<string, unknown> };
+    expect(hasuraRequest.query).toContain('activatePollarWallet');
+    expect(hasuraRequest.variables).toEqual({
+      userId: 'uid-1',
+      address: 'GTESTADDRESS',
+      generation: '1',
+    });
     expect(res._status).toBe(200);
     expect(res._body).toEqual({
       address: 'GTESTADDRESS',
@@ -173,8 +201,88 @@ describe('activateWalletHandler', () => {
     });
   });
 
-  it('returns 500 when Hasura upsert fails', async () => {
+  it('rejects a wallet address owned by another user without reporting success', async () => {
     vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: { claimPollarWalletActivationRequest: [{ generation: 1 }] } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          content: { wallet: { address: 'GTESTADDRESS' } },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            activatePollarWallet: [{
+              generation: 1,
+              result: 'conflict',
+              wallet_id: null,
+            }],
+          },
+        }),
+      }),
+    );
+
+    const res = mockRes();
+    await activateWalletHandler(
+      mockReq('valid-token', { address: 'GTESTADDRESS', pollarAccessToken: 'pollar-token' }),
+      res as unknown as Response,
+    );
+
+    expect(res._status).toBe(409);
+    expect((res._body as { error: string }).error)
+      .toBe('Wallet address is already associated with another user');
+  });
+
+  it('rejects an activation superseded by a newer request', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: { claimPollarWalletActivationRequest: [{ generation: 1 }] } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          content: { wallet: { address: 'GTESTADDRESS' } },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: {
+            activatePollarWallet: [{
+              generation: 2,
+              result: 'superseded',
+              wallet_id: null,
+            }],
+          },
+        }),
+      }),
+    );
+
+    const res = mockRes();
+    await activateWalletHandler(
+      mockReq('valid-token', { address: 'GTESTADDRESS', pollarAccessToken: 'pollar-token' }),
+      res as unknown as Response,
+    );
+
+    expect(res._status).toBe(409);
+    expect((res._body as { error: string }).error)
+      .toBe('A newer wallet activation request superseded this one');
+  });
+
+  it('returns 500 when Hasura activation fails', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: { claimPollarWalletActivationRequest: [{ generation: '1' }] } }),
+      })
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({

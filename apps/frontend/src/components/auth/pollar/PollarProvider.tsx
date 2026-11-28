@@ -28,7 +28,7 @@ export const PollarWalletContext = createContext<PollarWalletValue>({
 });
 
 function PollarAddressBridge({ children }: { children: ReactNode }) {
-  const { wallet, signAndSubmitTx, login, logout } = usePollar();
+  const { wallet, signAndSubmitTx, login, logout, verified, getClient } = usePollar();
   const currentAddress = wallet?.address ?? null;
 
   // The SDK keeps publishing the old wallet until its server revoke and local
@@ -40,6 +40,12 @@ function PollarAddressBridge({ children }: { children: ReactNode }) {
   }, [endedAddress, currentAddress]);
 
   const address = currentAddress && currentAddress === endedAddress ? null : currentAddress;
+  const authState = getClient().getAuthState();
+  const pollarAccessToken =
+    verified && authState.step === 'authenticated'
+      ? authState.session.token.accessToken
+      : null;
+  const provisioning = wallet?.provisioning ?? null;
 
   const signAndSubmit: SignAndSubmit = async (unsignedXdr) => {
     const result = await signAndSubmitTx(unsignedXdr);
@@ -64,7 +70,15 @@ function PollarAddressBridge({ children }: { children: ReactNode }) {
 
   return (
     <PollarWalletContext.Provider
-      value={{ address, signAndSubmit, configured: true, login: startLogin, logout: endSession }}
+      value={{
+        address,
+        provisioning,
+        pollarAccessToken,
+        signAndSubmit,
+        configured: true,
+        login: startLogin,
+        logout: endSession,
+      }}
     >
       {children}
     </PollarWalletContext.Provider>

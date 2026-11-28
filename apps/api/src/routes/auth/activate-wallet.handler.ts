@@ -4,29 +4,28 @@ import { executeGraphQL }          from '../../lib/hasura.js';
 
 const POLLAR_VERIFY_URL = 'https://server.api.pollar.xyz/v1/tokens/verify';
 
-const UPSERT_WALLET = `
-  mutation UpsertPollarWallet($userId: String!, $address: String!) {
-    update_user_wallets(
-      where: { user_id: { _eq: $userId }, is_primary: { _eq: true } }
-      _set: { is_primary: false }
-    ) {
-      affected_rows
+const CLAIM_WALLET_ACTIVATION_REQUEST = `
+  mutation ClaimPollarWalletActivationRequest($userId: String!) {
+    claimPollarWalletActivationRequest(args: { p_user_id: $userId }) {
+      generation
     }
-    insert_user_wallets_one(
-      object: {
-        user_id:        $userId
-        wallet_address: $address
-        chain_type:     "STELLAR"
-        is_primary:     true
-        provider:       "pollar"
-      }
-      on_conflict: {
-        constraint:     unique_wallet_address
-        update_columns: [is_primary, provider]
-      }
-    ) {
-      id
-      wallet_address
+  }
+`;
+
+const ACTIVATE_WALLET = `
+  mutation ActivatePollarWallet(
+    $userId: String!
+    $address: String!
+    $generation: bigint!
+  ) {
+    activatePollarWallet(args: {
+      p_user_id: $userId
+      p_address: $address
+      p_generation: $generation
+    }) {
+      generation
+      result
+      wallet_id
     }
   }
 `;
@@ -73,6 +72,15 @@ export const activateWalletHandler = async (
       return res.status(400).json({ error: 'A wallet address and Pollar access token are required' });
     }
 
+    const requestData = await executeGraphQL<{
+      claimPollarWalletActivationRequest: Array<{ generation: number | string }>;
+    }>(CLAIM_WALLET_ACTIVATION_REQUEST, { userId: uid });
+    const activationRequest = requestData.claimPollarWalletActivationRequest[0];
+
+    if (!activationRequest) {
+      throw new Error('Hasura did not return a wallet activation request');
+    }
+
     // ── 2. Verify the SDK session and its wallet with Pollar ───────────────
     let pollarBody: {
       success?: boolean;
@@ -108,15 +116,35 @@ export const activateWalletHandler = async (
 
     // ── 3. Persist only the verified wallet address ────────────────────────
     const walletData = await executeGraphQL<{
-      update_user_wallets: { affected_rows: number };
-      insert_user_wallets_one: { id: string; wallet_address: string };
-    }>(UPSERT_WALLET, { userId: uid, address });
+      activatePollarWallet: Array<{
+        generation: number | string;
+        result: 'activated' | 'conflict' | 'superseded';
+        wallet_id: string | null;
+      }>;
+    }>(ACTIVATE_WALLET, {
+      userId: uid,
+      address,
+      generation: activationRequest.generation,
+    });
+    const activationResult = walletData.activatePollarWallet[0];
+
+    if (activationResult?.result === 'conflict') {
+      return res.status(409).json({ error: 'Wallet address is already associated with another user' });
+    }
+
+    if (activationResult?.result === 'superseded') {
+      return res.status(409).json({ error: 'A newer wallet activation request superseded this one' });
+    }
+
+    if (activationResult?.result !== 'activated' || !activationResult.wallet_id) {
+      throw new Error('Hasura did not activate the verified wallet');
+    }
 
     console.log(`[activate-wallet] ✅ wallet activated — uid: ${uid}, address: ${address.slice(0, 8)}...`);
 
     return res.status(200).json({
       address,
-      walletId: walletData.insert_user_wallets_one.id,
+      walletId: activationResult.wallet_id,
     });
 
   } catch (err) {
