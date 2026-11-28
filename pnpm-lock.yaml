@@ -9502,6 +9502,8 @@ snapshots:
     dependencies:
       rxjs: 7.8.1
 
+  '@noble/ciphers@1.3.0': {}
+
   '@noble/curves@1.2.0':
     dependencies:
       '@noble/hashes': 1.3.2
@@ -9568,8 +9570,6 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@stellar/freighter-api': 6.0.0
       openapi-fetch: 0.17.0
-
-  '@noble/ciphers@1.3.0': {}
 
   '@pollar/react@0.11.5(@pollar/core@0.11.5)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
