@@ -80,18 +80,30 @@ export const sendTransactionHandler = asyncHandler(async (req: AuthedRequest, re
     // the user can retry or recover via the tx hash, and surface txHash in the
     // Problem Details body so the client can run recover-from-txhash.
     await releaseClaim(pending.id);
-    if (err instanceof ApiError) {
-      err.details = { ...(err.details ?? {}), txHash };
-    } else if (err && typeof err === 'object') {
-      (err as Record<string, unknown>).txHash = txHash;
-    }
-    throw err;
+    throw withTxHash(err, txHash);
   }
 
   const contractId = pending.action === 'initialize'
     ? twResult.contractId ?? twResult.escrow?.contractId ?? pending.contract_id
     : pending.contract_id;
-  await applySubmittedAction(pending, { txHash, contractId, twResult });
+  try {
+    await applySubmittedAction(pending, { txHash, contractId, twResult });
+  } catch (err) {
+    // Trustless Work accepted the transaction but the local escrow record could
+    // not be updated. Hand the submission back so the ledger-confirmed
+    // recover-from-txhash route can retry the update, and tell the client the
+    // on-chain transaction is not lost.
+    await releaseClaim(pending.id);
+    throw withTxHash(
+      new ApiError(
+        502,
+        'ESCROW_SYNC_FAILED',
+        'The transaction was accepted on the ledger but the escrow record could not be updated. Retry with recover-from-txhash.',
+        { retryable: true, cause: err },
+      ),
+      txHash,
+    );
+  }
 
   return res.status(200).json({
     txHash,
@@ -101,6 +113,24 @@ export const sendTransactionHandler = asyncHandler(async (req: AuthedRequest, re
     contractId,
   });
 });
+
+/**
+ * Puts the broadcast tx hash in the RFC 7807 Problem Details body so the client
+ * can run recover-from-txhash when a submit's outcome is ambiguous. Upstream
+ * failures are wrapped so no raw Trustless Work payload reaches the browser.
+ */
+function withTxHash(error: unknown, txHash: string): ApiError {
+  const apiError = error instanceof ApiError
+    ? error
+    : new ApiError(
+        502,
+        'TRUSTLESS_WORK_SUBMIT_FAILED',
+        'The transaction was not confirmed by Trustless Work. Recover it by hash before retrying.',
+        { retryable: true, cause: error },
+      );
+  apiError.problemDetails.txHash = txHash;
+  return apiError;
+}
 
 function replayBody(row: { status: string; action: string; engagement_id: string; contract_id: string | null }, txHash: string) {
   return {
