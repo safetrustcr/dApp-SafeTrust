@@ -1,5 +1,6 @@
 - "!include public_users.yaml"
 - "!include public_user_wallets.yaml"
+- "!include public_pollar_wallet_activation_requests.yaml"
 - "!include public_roles.yaml"
 - "!include public_user_roles.yaml"
 - "!include public_apartments.yaml"
