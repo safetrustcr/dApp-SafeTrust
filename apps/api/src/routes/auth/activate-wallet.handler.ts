@@ -3,38 +3,30 @@ import { getAuth }                 from 'firebase-admin/auth';
 import { executeGraphQL }          from '../../lib/hasura.js';
 import { syncHotelWallet }         from '../../services/hotel-provisioning.js';
 
-const rawUrl = process.env.POLLAR_ACTIVATE_URL ?? 'https://sdk.api.pollar.xyz/v2/wallet/activate';
-const pollarUrlObj = new URL(rawUrl);
+const POLLAR_VERIFY_URL = 'https://server.api.pollar.xyz/v1/tokens/verify';
 
-if (pollarUrlObj.protocol !== 'https:') {
-  throw new Error('POLLAR_ACTIVATE_URL must use HTTPS');
-}
-
-const POLLAR_ACTIVATE_URL = pollarUrlObj.toString();
-
-const UPSERT_WALLET = `
-  mutation UpsertPollarWallet($userId: String!, $address: String!) {
-    update_user_wallets(
-      where: { user_id: { _eq: $userId }, is_primary: { _eq: true } }
-      _set: { is_primary: false }
-    ) {
-      affected_rows
+const CLAIM_WALLET_ACTIVATION_REQUEST = `
+  mutation ClaimPollarWalletActivationRequest($userId: String!) {
+    claimPollarWalletActivationRequest(args: { p_user_id: $userId }) {
+      generation
     }
-    insert_user_wallets_one(
-      object: {
-        user_id:        $userId
-        wallet_address: $address
-        chain_type:     "STELLAR"
-        is_primary:     true
-        provider:       "pollar"
-      }
-      on_conflict: {
-        constraint:     unique_wallet_address
-        update_columns: [is_primary, provider]
-      }
-    ) {
-      id
-      wallet_address
+  }
+`;
+
+const ACTIVATE_WALLET = `
+  mutation ActivatePollarWallet(
+    $userId: String!
+    $address: String!
+    $generation: bigint!
+  ) {
+    activatePollarWallet(args: {
+      p_user_id: $userId
+      p_address: $address
+      p_generation: $generation
+    }) {
+      generation
+      result
+      wallet_id
     }
   }
 `;
@@ -65,37 +57,89 @@ export const activateWalletHandler = async (
 
     const uid = decodedToken.uid;
 
-    // ── 2. Activate Pollar embedded wallet ────────────────────────────────
-    const pollarRes = await fetch(POLLAR_ACTIVATE_URL, {
-      method:  'POST',
-      redirect: 'error',
-      headers: {
-        'Content-Type':     'application/json',
-        'Authorization':    `Bearer ${process.env.POLLAR_SECRET_KEY}`,
-        'x-pollar-api-key': process.env.POLLAR_SECRET_KEY,
-      },
-      body: JSON.stringify({ userId: uid }),
-    });
+    const requestBody = req.body as {
+      address?: unknown;
+      pollarAccessToken?: unknown;
+    } | undefined;
+    const address = requestBody?.address;
+    const pollarAccessToken = requestBody?.pollarAccessToken;
 
-    if (!pollarRes.ok) {
-      const details = await pollarRes.text();
-      console.error(`[activate-wallet] Pollar error: ${pollarRes.status} ${details}`);
-      return res.status(502).json({ error: 'Pollar activation failed' });
+    if (
+      typeof address !== 'string' ||
+      !address ||
+      typeof pollarAccessToken !== 'string' ||
+      !pollarAccessToken
+    ) {
+      return res.status(400).json({ error: 'A wallet address and Pollar access token are required' });
     }
 
-    const pollarBody = (await pollarRes.json()) as { address?: string };
-    const address    = pollarBody.address;
+    const requestData = await executeGraphQL<{
+      claimPollarWalletActivationRequest: Array<{ generation: number | string }>;
+    }>(CLAIM_WALLET_ACTIVATION_REQUEST, { userId: uid });
+    const activationRequest = requestData.claimPollarWalletActivationRequest[0];
 
-    if (!address) {
-      console.error('[activate-wallet] Pollar returned no address for uid:', uid);
-      return res.status(502).json({ error: 'Pollar returned no wallet address' });
+    if (!activationRequest) {
+      throw new Error('Hasura did not return a wallet activation request');
     }
 
-    // ── 3. Persist wallet address to user_wallets ─────────────────────────
+    // ── 2. Verify the SDK session and its wallet with Pollar ───────────────
+    let pollarBody: {
+      success?: boolean;
+      content?: { wallet?: { address?: string | null } };
+    };
+
+    try {
+      const pollarRes = await fetch(POLLAR_VERIFY_URL, {
+        method:  'POST',
+        redirect: 'error',
+        headers: {
+          'Content-Type':     'application/json',
+          'x-pollar-api-key': process.env.POLLAR_SECRET_KEY,
+        },
+        body: JSON.stringify({ token: pollarAccessToken }),
+      });
+
+      if (!pollarRes.ok) {
+        console.error(`[activate-wallet] Pollar token verification failed: ${pollarRes.status}`);
+        return res.status(pollarRes.status === 401 || pollarRes.status === 403 ? 401 : 502)
+          .json({ error: 'Pollar session verification failed' });
+      }
+
+      pollarBody = await pollarRes.json() as typeof pollarBody;
+    } catch (err) {
+      console.error('[activate-wallet] Pollar verification request failed:', err);
+      return res.status(502).json({ error: 'Pollar session verification failed' });
+    }
+
+    if (!pollarBody.success || pollarBody.content?.wallet?.address !== address) {
+      return res.status(403).json({ error: 'Wallet address does not match the authenticated Pollar wallet' });
+    }
+
+    // ── 3. Persist only the verified wallet address ────────────────────────
     const walletData = await executeGraphQL<{
-      update_user_wallets: { affected_rows: number };
-      insert_user_wallets_one: { id: string; wallet_address: string };
-    }>(UPSERT_WALLET, { userId: uid, address });
+      activatePollarWallet: Array<{
+        generation: number | string;
+        result: 'activated' | 'conflict' | 'superseded';
+        wallet_id: string | null;
+      }>;
+    }>(ACTIVATE_WALLET, {
+      userId: uid,
+      address,
+      generation: activationRequest.generation,
+    });
+    const activationResult = walletData.activatePollarWallet[0];
+
+    if (activationResult?.result === 'conflict') {
+      return res.status(409).json({ error: 'Wallet address is already associated with another user' });
+    }
+
+    if (activationResult?.result === 'superseded') {
+      return res.status(409).json({ error: 'A newer wallet activation request superseded this one' });
+    }
+
+    if (activationResult?.result !== 'activated' || !activationResult.wallet_id) {
+      throw new Error('Hasura did not activate the verified wallet');
+    }
 
     // Mirror the Pollar-provisioned wallet into the hotel tenant so hotel
     // escrow can pay this guest. Best-effort; public.user_wallets remains
@@ -118,7 +162,7 @@ export const activateWalletHandler = async (
 
     return res.status(200).json({
       address,
-      walletId: walletData.insert_user_wallets_one.id,
+      walletId: activationResult.wallet_id,
     });
 
   } catch (err) {

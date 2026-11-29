@@ -1,0 +1,3 @@
+table:
+  name: pollar_wallet_activation_requests
+  schema: public

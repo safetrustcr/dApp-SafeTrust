@@ -35,6 +35,7 @@ export function usePollarWalletSync() {
             "Content-Type": "application/json",
             Authorization: `Bearer ${freshToken}`,
           },
+          body: JSON.stringify({ address, pollarAccessToken }),
         });
 
         if (!response.ok) {
