@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { PollarProvider as SdkPollarProvider, usePollar } from "@pollar/react";
 import type { SignAndSubmit } from "@/hooks/use-active-wallet";
+import { setPollarClient, type PollarSignClient } from "@/lib/wallet/signers";
 
 export type PollarWalletValue = {
   address: string | null;
@@ -10,6 +11,7 @@ export type PollarWalletValue = {
   pollarAccessToken: string | null;
   signAndSubmit: SignAndSubmit | null;
   configured: boolean;
+  getClient?: () => PollarSignClient;
   login?: ReturnType<typeof usePollar>['login'];
   /**
    * Ends the Pollar session: revokes it server-side, then clears it from
@@ -41,6 +43,10 @@ function PollarAddressBridge({ children }: { children: ReactNode }) {
 
   const address = currentAddress && currentAddress === endedAddress ? null : currentAddress;
   const authState = getClient().getAuthState();
+  useEffect(() => {
+    setPollarClient(getClient());
+    return () => setPollarClient(null);
+  }, [getClient]);
   const pollarAccessToken =
     verified && authState.step === 'authenticated'
       ? authState.session.token.accessToken
@@ -76,6 +82,7 @@ function PollarAddressBridge({ children }: { children: ReactNode }) {
         pollarAccessToken,
         signAndSubmit,
         configured: true,
+        getClient,
         login: startLogin,
         logout: endSession,
       }}
