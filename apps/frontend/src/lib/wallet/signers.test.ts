@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { signerFor } from './signers';
+import { setPollarClient, signerFor } from './signers';
 import { WalletRejectedError } from './errors';
 
 const { freighter, kit, pollar } = vi.hoisted(() => ({
@@ -10,9 +10,6 @@ const { freighter, kit, pollar } = vi.hoisted(() => ({
 vi.mock('@stellar/freighter-api', () => ({ signTransaction: freighter }));
 vi.mock('@/components/auth/wallet/constants/wallet-kit.constant', () => ({
   getWalletKit: () => ({ signTransaction: kit }),
-}));
-vi.mock('@pollar/core', () => ({
-  signTx: pollar,
 }));
 
 const options = { address: 'GSELECTED', networkPassphrase: 'Test SDF Network ; September 2015' };
@@ -53,7 +50,10 @@ it('normalizes Freighter returned errors without accepting a missing signature',
 });
 
 describe('pollar signer', () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    setPollarClient({ signTx: pollar });
+  });
 
   it('signerFor("pollar") returns the pollar signer adapter', () => {
     expect(() => signerFor('pollar')).not.toThrow();
@@ -69,12 +69,33 @@ describe('pollar signer', () => {
     expect(pollar).toHaveBeenCalledWith('UNSIGNED_XDR');
   });
 
+  it('pollar signer preserves sponsored fee-bump envelope XDR without skipSponsorship', async () => {
+    pollar.mockResolvedValue({
+      status: 'signed',
+      signedXdr: 'SIGNED_FEE_BUMP_ENVELOPE_XDR',
+      sponsored: true,
+    });
+    const result = await signerFor('pollar').sign('UNSIGNED_INNER_XDR', options);
+    expect(result).toBe('SIGNED_FEE_BUMP_ENVELOPE_XDR');
+    expect(pollar).toHaveBeenCalledWith('UNSIGNED_INNER_XDR');
+  });
+
   it('pollar signer maps status: error user rejection to WalletRejectedError', async () => {
     pollar.mockResolvedValue({
       status: 'error',
       details: 'User declined',
       code: 'USER_REJECTED',
       message: 'User declined to sign transaction',
+    });
+    await expect(signerFor('pollar').sign('UNSIGNED_XDR', options)).rejects.toThrow(WalletRejectedError);
+  });
+
+  it('pollar signer maps explicit rejection code even when message is generic', async () => {
+    pollar.mockResolvedValue({
+      status: 'error',
+      code: 'USER_REJECTED',
+      message: 'Unable to sign transaction',
+      details: 'User declined',
     });
     await expect(signerFor('pollar').sign('UNSIGNED_XDR', options)).rejects.toThrow(WalletRejectedError);
   });
@@ -89,5 +110,12 @@ describe('pollar signer', () => {
     const signPromise = signerFor('pollar').sign('UNSIGNED_XDR', options);
     await expect(signPromise).rejects.toThrow('Network error');
     await expect(signPromise).rejects.not.toThrow(WalletRejectedError);
+  });
+
+  it('throws when no Pollar client is registered', async () => {
+    setPollarClient(null);
+    await expect(signerFor('pollar').sign('UNSIGNED_XDR', options)).rejects.toThrow(
+      'Pollar wallet is not configured or connected',
+    );
   });
 });

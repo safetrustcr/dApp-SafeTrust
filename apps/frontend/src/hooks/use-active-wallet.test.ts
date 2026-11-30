@@ -11,12 +11,14 @@ vi.mock('@/core/store/data', () => ({
   useGlobalAuthenticationStore: (selector: (state: typeof mocks.store) => unknown) => selector(mocks.store),
 }));
 vi.mock('@/hooks/use-freighter', () => ({ useFreighter: () => ({ address: 'GFREIGHTER' }) }));
-vi.mock('@/components/auth/pollar/PollarProvider', () => ({ usePollarWallet: () => ({ address: null }) }));
+vi.mock('@/components/auth/pollar/PollarProvider', () => ({
+  usePollarWallet: () => ({
+    address: null,
+    getClient: () => ({ signTx: mocks.pollar }),
+  }),
+}));
 vi.mock('@/components/auth/wallet/constants/wallet-kit.constant', () => ({
   getWalletKit: () => ({ setWallet: mocks.setWallet, signTransaction: mocks.sign }),
-}));
-vi.mock('@pollar/core', () => ({
-  signTx: mocks.pollar,
 }));
 vi.mock('@/lib/api/escrow', () => ({ postEscrowApi: mocks.post }));
 vi.mock('@/lib/api/client', () => ({ getAuthenticatedApi: vi.fn() }));

@@ -1,7 +1,7 @@
 import { ApiClientError } from '@/lib/api/client';
-import { PollarSigningUnsupportedError, WalletRejectedError } from './errors';
+import { WalletRejectedError } from './errors';
 
-export type SigningErrorKind = 'rejected' | 'expired' | 'conflict' | 'unsupported-wallet' | 'unknown';
+export type SigningErrorKind = 'rejected' | 'expired' | 'conflict' | 'unknown';
 
 export type SigningErrorDescription = {
   kind: SigningErrorKind;
@@ -42,10 +42,6 @@ export function apiErrorCode(payload: unknown): string | null {
 export function describeSigningError(error: unknown): SigningErrorDescription {
   if (error instanceof WalletRejectedError) {
     return { kind: 'rejected', message: SIGNING_ERROR_MESSAGES.rejected };
-  }
-  if (error instanceof PollarSigningUnsupportedError) {
-    // Its message is a fixed, user-facing string defined in errors.ts.
-    return { kind: 'unsupported-wallet', message: error.message };
   }
   if (error instanceof ApiClientError) {
     if (error.status === 410 && apiErrorCode(error.payload) === 'TRANSACTION_EXPIRED') {

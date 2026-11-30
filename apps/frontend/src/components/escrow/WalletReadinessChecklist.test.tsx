@@ -83,18 +83,6 @@ describe('WalletReadinessChecklist', () => {
     fetchSpy.mockRestore();
   });
 
-  it('shows the explicit Pollar message and never submits an unsupported signature', async () => {
-    needsTrustline();
-    const { PollarSigningUnsupportedError } = await import('@/lib/wallet/errors');
-    mockSign.mockRejectedValue(new PollarSigningUnsupportedError());
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    render(<WalletReadinessChecklist apartmentId="apt-1" />);
-    fireEvent.click(await screen.findByText('Add USDC trustline'));
-    await screen.findByText("Signing with Pollar isn't available yet. Connect Freighter to sign this transaction.");
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
-  });
-
   it('shows cancellation without submitting a trustline', async () => {
     needsTrustline();
     const { WalletRejectedError } = await import('@/lib/wallet/errors');

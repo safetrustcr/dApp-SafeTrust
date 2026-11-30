@@ -1,12 +1,28 @@
 import { signTransaction } from '@stellar/freighter-api';
+import type { PollarClient } from '@pollar/core';
 import { getWalletKit } from '@/components/auth/wallet/constants/wallet-kit.constant';
-import { signTx } from '@pollar/core';
 import { WalletRejectedError } from './errors';
 
 export type WalletProvider = 'freighter' | 'wallets-kit' | 'pollar';
 
 export interface WalletSigner {
   sign(unsignedXdr: string, opts: { address: string; networkPassphrase: string }): Promise<string>;
+}
+
+export type PollarSignClient = Pick<PollarClient, 'signTx'>;
+
+const REJECTION_MESSAGE_PATTERN = /cancel|declin|reject|denied|user refused/i;
+const REJECTION_CODE_PATTERN = /user_?reject|user_?cancel|cancel|declin|reject|denied/i;
+
+let activePollarClient: PollarSignClient | null = null;
+
+/** Register the authenticated PollarClient instance from PollarProvider. */
+export function setPollarClient(client: PollarSignClient | null): void {
+  activePollarClient = client;
+}
+
+function isRejectionMessage(message: string): boolean {
+  return REJECTION_MESSAGE_PATTERN.test(message);
 }
 
 /** Normalize SDK cancellation while preserving other signing failures for callers. */
@@ -23,7 +39,7 @@ async function signedXdr(call: () => Promise<{ signedTxXdr?: string; error?: unk
       : typeof error === 'object' && error !== null && 'message' in error
         ? String(error.message)
         : String(error);
-    if (/cancel|declin|reject|denied|user refused/i.test(message)) {
+    if (isRejectionMessage(message)) {
       throw new WalletRejectedError();
     }
     throw error;
@@ -40,16 +56,29 @@ export const walletsKitSigner: WalletSigner = {
 
 export const pollarSigner: WalletSigner = {
   sign: async (xdr) => {
+    if (!activePollarClient) {
+      throw new Error('Pollar wallet is not configured or connected');
+    }
     try {
-      const outcome = await signTx(xdr);
+      // apps/api/src/lib/stellar-xdr.ts (parseTransaction) accepts and unwraps
+      // fee-bump envelopes, so signTx is called without skipSponsorship to keep
+      // fee sponsorship enabled by default.
+      const outcome = await activePollarClient.signTx(xdr);
       if (outcome.status === 'signed') {
         if (!outcome.signedXdr) throw new WalletRejectedError();
         return outcome.signedXdr;
       }
-      const message = outcome.message || outcome.details || outcome.code || 'Pollar signing failed';
-      if (/cancel|declin|reject|denied|user refused/i.test(message)) {
+      if (outcome.status === 'cosign_pending') {
+        throw new Error('Pollar transaction cosign approval is pending');
+      }
+      const isRejected =
+        (typeof outcome.code === 'string' && REJECTION_CODE_PATTERN.test(outcome.code)) ||
+        (typeof outcome.details === 'string' && isRejectionMessage(outcome.details)) ||
+        (typeof outcome.message === 'string' && isRejectionMessage(outcome.message));
+      if (isRejected) {
         throw new WalletRejectedError();
       }
+      const message = outcome.message || outcome.details || outcome.code || 'Pollar signing failed';
       throw new Error(message);
     } catch (error) {
       if (error instanceof WalletRejectedError) throw error;
@@ -58,7 +87,7 @@ export const pollarSigner: WalletSigner = {
         : typeof error === 'object' && error !== null && 'message' in error
           ? String(error.message)
           : String(error);
-      if (/cancel|declin|reject|denied|user refused/i.test(message)) {
+      if (isRejectionMessage(message)) {
         throw new WalletRejectedError();
       }
       throw error;

@@ -50,7 +50,11 @@ vi.mock('@/hooks/use-freighter', () => ({
 }));
 
 vi.mock('@/components/auth/pollar/PollarProvider', () => ({
-  usePollarWallet: () => ({ address: mockPollar.isAuthenticated ? mockPollar.wallet.address : null, login: mockPollar.login }),
+  usePollarWallet: () => ({
+    address: mockPollar.isAuthenticated ? mockPollar.wallet.address : null,
+    login: mockPollar.login,
+    getClient: () => ({ signTx: mockPollarSignTx }),
+  }),
 }));
 
 vi.mock('@/core/store/data', () => ({
@@ -75,11 +79,7 @@ vi.mock('@stellar/freighter-api', () => ({
   signTransaction: (...args: any[]) => mockSignTransaction(...args),
 }));
 
-vi.mock('@pollar/core', () => ({
-  signTx: (...args: any[]) => mockPollarSignTx(...args),
-}));
-
-import { useWalletBridge, WalletRejectedError, PollarSigningUnsupportedError } from './use-wallet-bridge';
+import { useWalletBridge, WalletRejectedError } from './use-wallet-bridge';
 
 describe('useWalletBridge', () => {
   beforeEach(() => {
