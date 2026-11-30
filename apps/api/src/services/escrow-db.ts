@@ -119,7 +119,7 @@ function notifyForInsertedLifecycleMessage(
 
 /**
  * Reads the current escrows.status for a contract, or null when no escrows
- * row exists yet (e.g. seed-only trustless_work_escrows flows).
+ * row exists yet (e.g. seed-only escrow flows).
  */
 export async function getEscrowStatusByContractId(contractId: string): Promise<string | null> {
   const data = await hasuraRequest<{ escrows: { status: string }[] }>(
@@ -298,7 +298,7 @@ export async function dbFundEscrow(
   const lifecycle = await prepareLifecycleMessage({ contractId, action: 'fund', toStatus: 'funded', txHash, amount });
   const result = await hasuraRequest<UpdateResult>(
     `mutation FundEscrow($contractId: String!, $amount: numeric!, $log: escrow_transactions_insert_input!${lifecycle ? `, ${lifecycle.declaration}` : ''}) {
-      update_trustless_work_escrows(
+      update_trustlessWorkEscrows(
         where: { contractId: { _eq: $contractId }, status: { _eq: "created" } }
         _set: { status: "funded", balance: $amount }
       ) {
@@ -456,7 +456,7 @@ export async function dbApproveMilestone(
         affected_rows
         returning { id }
       }
-      update_trustless_work_escrows(
+      update_trustlessWorkEscrows(
         where: { contractId: { _eq: $contractId }, status: { _eq: "funded" } }
         _set: { status: "milestone_approved" }
       ) {
@@ -537,7 +537,7 @@ export async function dbReleaseFunds(
         affected_rows
         returning { id }
       }
-      update_trustless_work_escrows(
+      update_trustlessWorkEscrows(
         where: { contractId: { _eq: $contractId }, status: { _eq: "milestone_approved" } }
         _set: { status: "completed", balance: 0 }
       ) {
@@ -583,7 +583,7 @@ export async function dbDisputeEscrow(
   const lifecycle = await prepareLifecycleMessage({ contractId, action: 'dispute', toStatus: 'disputed', txHash });
   const result = await hasuraRequest<UpdateResult>(
     `mutation DisputeEscrow($contractId: String!, $log: escrow_transactions_insert_input!${lifecycle ? `, ${lifecycle.declaration}` : ''}) {
-      update_trustless_work_escrows(
+      update_trustlessWorkEscrows(
         where: { contractId: { _eq: $contractId }, status: { _in: ["funded", "milestone_approved"] } }
         _set: { status: "disputed" }
       ) {
@@ -625,7 +625,7 @@ export async function dbResolveDispute(
   const lifecycle = await prepareLifecycleMessage({ contractId, action: 'resolve_dispute', toStatus: 'resolved', txHash });
   const result = await hasuraRequest<UpdateResult>(
     `mutation ResolveDispute($contractId: String!, $log: escrow_transactions_insert_input!${lifecycle ? `, ${lifecycle.declaration}` : ''}) {
-      update_trustless_work_escrows(
+      update_trustlessWorkEscrows(
         where: { contractId: { _eq: $contractId }, status: { _eq: "disputed" } }
         _set: { status: "resolved", balance: 0 }
       ) {

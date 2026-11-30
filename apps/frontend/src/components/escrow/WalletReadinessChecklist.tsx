@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useActiveWallet } from '@/hooks/use-active-wallet';
 import { useMultiWallet } from '@/components/auth/wallet/hooks/multi-wallet.hook';
-import { useWalletBridge, PollarSigningUnsupportedError, WalletRejectedError } from '@/lib/wallet/use-wallet-bridge';
+import { useWalletBridge, WalletRejectedError } from '@/lib/wallet/use-wallet-bridge';
 import { postAuthenticatedApi } from '@/lib/api/client';
 import {
   getReadiness,
@@ -161,9 +161,7 @@ export function WalletReadinessChecklist({
       await fetchReadiness();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (err instanceof PollarSigningUnsupportedError) {
-        setError(err.message);
-      } else if (err instanceof WalletRejectedError || msg.includes('cancelled') || msg.includes('User declined')) {
+      if (err instanceof WalletRejectedError || msg.includes('cancelled') || msg.includes('User declined')) {
         setError('Trustline transaction signing was cancelled.');
       } else {
         setError("Can't check your wallet right now. Try again.");

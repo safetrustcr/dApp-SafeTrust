@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/firebase', () => ({ auth: { currentUser: null } }));
 
 import { EscrowApiError } from '@/lib/api/escrow';
-import { PollarSigningUnsupportedError, WalletRejectedError } from './errors';
+import { WalletRejectedError } from './errors';
 import { apiErrorCode, describeSigningError, SIGNING_ERROR_MESSAGES } from './signing-error';
 
 // Shape apps/api's errorHandler sends for ApiError(410, 'TRANSACTION_EXPIRED', ...).
@@ -46,13 +46,6 @@ describe('describeSigningError', () => {
     expect(describeSigningError(error)).toEqual({
       kind: 'conflict',
       message: 'The escrow changed. Showing the latest status.',
-    });
-  });
-
-  it('keeps the existing Pollar message', () => {
-    expect(describeSigningError(new PollarSigningUnsupportedError())).toEqual({
-      kind: 'unsupported-wallet',
-      message: "Signing with Pollar isn't available yet. Connect Freighter to sign this transaction.",
     });
   });
 
