@@ -54,6 +54,10 @@ describe('dbFundEscrow', () => {
     expect(requestMock).toHaveBeenCalledTimes(1);
     const [query, vars] = requestMock.mock.calls[0] as [string, Record<string, unknown>];
     expect(query).toContain('mutation FundEscrow');
+    // Hasura exposes the mirror table as trustlessWorkEscrows (custom_name in
+    // the metadata); the snake_case root field does not exist.
+    expect(query).toContain('update_trustlessWorkEscrows');
+    expect(query).not.toContain('trustless_work_escrows');
     expect(query).toContain('status: { _eq: "created" }');
     expect(query).toContain('_set: { status: "funded", balance: $amount }');
     expect(vars.log).toMatchObject({
@@ -172,7 +176,8 @@ describe('dbApproveMilestone', () => {
     const [query, vars] = requestMock.mock.calls[2] as [string, Record<string, unknown>];
     expect(query).toContain('mutation ApproveMilestone');
     expect(query).toContain('update_escrowMilestones');
-    expect(query).toContain('update_trustless_work_escrows');
+    expect(query).toContain('update_trustlessWorkEscrows');
+    expect(query).not.toContain('trustless_work_escrows');
     expect(query).toContain('update_escrows');
     expect(query).toContain('insert_escrow_transactions_one');
     expect(query).toContain('status: { _eq: "funded" }');
