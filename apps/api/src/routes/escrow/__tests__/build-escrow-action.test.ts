@@ -268,6 +268,52 @@ describe('buildEscrowAction', () => {
     expect(result).toMatchObject({ pendingActionId: 'pa-plain', reused: false });
   });
 
+  describe('concurrent build that loses the insert race', () => {
+    const winner = (hash?: string) =>
+      ({
+        id: 'pa-winner',
+        engagement_id: 'eng-1',
+        contract_id: 'CCONTRACT',
+        unsigned_xdr: 'WINNER_XDR',
+        tx_hash: 'winner-hash',
+        built_for_uid: 'uid-guest',
+        status: 'built',
+        payload: hash === undefined ? { signer: GUEST } : { signer: GUEST, _requestHash: hash },
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+      }) as never;
+
+    beforeEach(() => {
+      vi.mocked(authorizeEscrowAction).mockResolvedValue({ signer: GUEST, escrow, roles: {} as never });
+      vi.mocked(trustlessWorkRequest).mockResolvedValue({ unsignedTransaction: unsignedXdr() });
+      vi.mocked(insertPendingAction).mockRejectedValue(new Error('duplicate key value violates unique constraint'));
+    });
+
+    it('409 instead of returning a winner built from a different statement', async () => {
+      vi.mocked(findLiveAction).mockResolvedValueOnce(null).mockResolvedValueOnce(winner('statement-hash'));
+      await expect(
+        buildEscrowAction({ uid: 'uid-guest', engagementId: 'eng-1', action: 'dispute', request }),
+      ).rejects.toMatchObject({ status: 409, code: 'ACTION_IN_FLIGHT' });
+    });
+
+    it('reuses the winner when both requests carry the same hash', async () => {
+      vi.mocked(findLiveAction).mockResolvedValueOnce(null).mockResolvedValueOnce(winner('statement-hash'));
+      const result = await buildEscrowAction({
+        uid: 'uid-guest',
+        engagementId: 'eng-1',
+        action: 'dispute',
+        request,
+        requestHash: 'statement-hash',
+      });
+      expect(result).toMatchObject({ unsignedXdr: 'WINNER_XDR', reused: true });
+    });
+
+    it('reuses the winner when neither request carries a hash', async () => {
+      vi.mocked(findLiveAction).mockResolvedValueOnce(null).mockResolvedValueOnce(winner());
+      const result = await buildEscrowAction({ uid: 'uid-guest', engagementId: 'eng-1', action: 'release_funds', request });
+      expect(result).toMatchObject({ unsignedXdr: 'WINNER_XDR', reused: true });
+    });
+  });
+
   it.each(['fund', 'release_funds', 'dispute'] as const)(
     'keeps existing reuse behaviour unchanged for %s without requestHash',
     async (action) => {

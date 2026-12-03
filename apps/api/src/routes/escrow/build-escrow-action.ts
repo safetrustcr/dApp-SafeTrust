@@ -153,7 +153,15 @@ export async function buildEscrowAction(opts: {
     // A concurrent build for the same escrow + action won the race: return its XDR.
     if (isUniqueViolation(err)) {
       const winner = await findLiveAction(engagementId, action);
-      if (winner && winner.built_for_uid === uid && winner.status === 'built') return fromRow(winner, true);
+      // Same rule as the main path: reuse the winner only if it was built from the same request.
+      if (
+        winner &&
+        winner.built_for_uid === uid &&
+        winner.status === 'built' &&
+        winner.payload?._requestHash === requestHash
+      ) {
+        return fromRow(winner, true);
+      }
       throw new ApiError(409, 'ACTION_IN_FLIGHT', 'This action is already being processed.');
     }
     throw err;
