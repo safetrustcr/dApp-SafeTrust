@@ -103,7 +103,8 @@ export async function buildEscrowAction(opts: {
     if (live.built_for_uid !== uid) {
       throw new ApiError(409, 'ACTION_RESERVED', 'Another participant is already signing this action.');
     }
-    if (requestHash !== undefined && live.payload?._requestHash !== requestHash) {
+    // Compare on every request: a request without a statement must not reuse an action that stored one.
+    if (live.payload?._requestHash !== requestHash) {
       await expirePendingAction(live.id);
     } else {
       return fromRow(live, true);

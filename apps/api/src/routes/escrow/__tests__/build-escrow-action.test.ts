@@ -237,6 +237,37 @@ describe('buildEscrowAction', () => {
     expect(result).toMatchObject({ pendingActionId: 'pa-same', unsignedXdr: 'SAME_XDR', reused: true });
   });
 
+  it('rebuilds when a request without a statement finds an action that stored one', async () => {
+    const xdr = unsignedXdr();
+    vi.mocked(authorizeEscrowAction).mockResolvedValue({ signer: GUEST, escrow, roles: {} as never });
+    vi.mocked(findLiveAction).mockResolvedValue({
+      id: 'pa-with-statement',
+      engagement_id: 'eng-1',
+      contract_id: 'CCONTRACT',
+      unsigned_xdr: 'OLD_XDR',
+      tx_hash: 'old-hash',
+      built_for_uid: 'uid-guest',
+      status: 'built',
+      payload: { signer: GUEST, _requestHash: 'statement-hash' },
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    } as never);
+    vi.mocked(trustlessWorkRequest).mockResolvedValue({ unsignedTransaction: xdr });
+    vi.mocked(insertPendingAction).mockImplementation(async (row) => ({
+      ...row,
+      id: 'pa-plain',
+      status: 'built',
+      created_at: '',
+      expires_at: row.expires_at.toISOString(),
+      submitted_at: null,
+      confirmed_at: null,
+    }) as never);
+
+    const result = await buildEscrowAction({ uid: 'uid-guest', engagementId: 'eng-1', action: 'dispute', request });
+
+    expect(expirePendingAction).toHaveBeenCalledWith('pa-with-statement');
+    expect(result).toMatchObject({ pendingActionId: 'pa-plain', reused: false });
+  });
+
   it.each(['fund', 'release_funds', 'dispute'] as const)(
     'keeps existing reuse behaviour unchanged for %s without requestHash',
     async (action) => {
