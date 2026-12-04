@@ -103,7 +103,8 @@ export async function buildEscrowAction(opts: {
     if (live.built_for_uid !== uid) {
       throw new ApiError(409, 'ACTION_RESERVED', 'Another participant is already signing this action.');
     }
-    if (requestHash !== undefined && live.payload?._requestHash !== requestHash) {
+    // Compare on every request: a request without a statement must not reuse an action that stored one.
+    if (live.payload?._requestHash !== requestHash) {
       await expirePendingAction(live.id);
     } else {
       return fromRow(live, true);
@@ -152,7 +153,15 @@ export async function buildEscrowAction(opts: {
     // A concurrent build for the same escrow + action won the race: return its XDR.
     if (isUniqueViolation(err)) {
       const winner = await findLiveAction(engagementId, action);
-      if (winner && winner.built_for_uid === uid && winner.status === 'built') return fromRow(winner, true);
+      // Same rule as the main path: reuse the winner only if it was built from the same request.
+      if (
+        winner &&
+        winner.built_for_uid === uid &&
+        winner.status === 'built' &&
+        winner.payload?._requestHash === requestHash
+      ) {
+        return fromRow(winner, true);
+      }
       throw new ApiError(409, 'ACTION_IN_FLIGHT', 'This action is already being processed.');
     }
     throw err;

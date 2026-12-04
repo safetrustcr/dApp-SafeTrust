@@ -49,6 +49,36 @@ describe('disputeHandler', () => {
     });
   });
 
+  it('stores an optional reason and evidence as a hashed record', async () => {
+    mockBuildEscrowAction.mockResolvedValueOnce({ unsignedXdr: 'XDR', txHash: 'h' });
+    const body = { engagementId: 'eng-1', reason: 'Room was not as listed', evidence: [{ uri: 'https://x.test/a.jpg' }] };
+
+    const res = mockRes();
+    await disputeHandler(authedReq(body), res, mockNext());
+
+    const [options] = mockBuildEscrowAction.mock.calls[0];
+    expect(options.requestHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(res._body.statementHash).toBe(options.requestHash);
+    const built = options.request({ signer: 'GUEST_WALLET', escrow: { contract_id: 'CAZT001' } });
+    expect(built.body).toEqual({ contractId: 'CAZT001', signer: 'GUEST_WALLET' });
+    expect(built.payload.disputeRecord).toMatchObject({
+      kind: 'dispute',
+      engagementId: 'eng-1',
+      contractId: 'CAZT001',
+      signer: 'GUEST_WALLET',
+      statement: { reason: 'Room was not as listed', evidence: [{ uri: 'https://x.test/a.jpg' }] },
+    });
+    expect(built.payload.disputeRecordHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('rejects an invalid reason before building anything', async () => {
+    const next = mockNext();
+    await disputeHandler(authedReq({ engagementId: 'eng-1', reason: '' }), mockRes(), next);
+
+    expect(next.error).toMatchObject({ status: 400, code: 'INVALID_REASON' });
+    expect(mockBuildEscrowAction).not.toHaveBeenCalled();
+  });
+
   it('forwards action errors to the global error middleware', async () => {
     const error = new ApiError(409, 'INVALID_ESCROW_STATE', 'Escrow is not funded.');
     mockBuildEscrowAction.mockRejectedValueOnce(error);
