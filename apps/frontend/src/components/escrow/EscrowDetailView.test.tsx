@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   data: null as unknown,
   hotelData: undefined as unknown,
   address: `G${'A'.repeat(55)}`,
+  disputeDetails: null as unknown,
 }));
 
 vi.mock('@/lib/firebase', () => ({
@@ -47,6 +48,16 @@ vi.mock('@/components/escrow/views/EscrowStatusView', () => ({ EscrowStatusView:
 import EscrowDetailView from './EscrowDetailView';
 
 const fetchMock = vi.fn();
+/** fetch calls other than the dispute-details lookup, in order. */
+const actionCalls = () =>
+  fetchMock.mock.calls.filter(([url]) => !String(url).includes('/api/escrow/dispute?'));
+
+/** Waits for the balance, then enters a guest/host split. */
+async function enterSplit(guest: string, host: string) {
+  await waitFor(() => expect(screen.getByTestId('split-balance').textContent).toBe('100 USDC'));
+  fireEvent.change(screen.getByLabelText('Guest (approver)'), { target: { value: guest } });
+  fireEvent.change(screen.getByLabelText('Host (service provider)'), { target: { value: host } });
+}
 
 function jsonResponse(body: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
@@ -78,11 +89,19 @@ beforeEach(() => {
   mocks.data = null;
   mocks.hotelData = undefined;
   mocks.signXDR.mockResolvedValue('SIGNED_XDR');
-  fetchMock.mockImplementation(async (url: string) =>
-    String(url).includes('/send-transaction')
+  mocks.disputeDetails = {
+    engagementId: 'eng-1',
+    status: 'disputed',
+    amount: 100,
+    onChainBalance: 100,
+    dispute: { reason: 'Property not as described: no hot water', evidence: [], openedBy: SENDER, openedAt: null, recordHash: 'h' },
+  };
+  fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+    if (String(url).includes('/api/escrow/dispute?')) return jsonResponse(mocks.disputeDetails);
+    return String(url).includes('/send-transaction')
       ? jsonResponse({ txHash: 'hash-1', status: 'submitted' })
-      : jsonResponse({ unsignedXdr: 'XDR-1', networkPassphrase: 'Test SDF Network ; September 2015' }),
-  );
+      : jsonResponse({ unsignedXdr: 'XDR-1', networkPassphrase: 'Test SDF Network ; September 2015' });
+  });
   vi.stubGlobal('fetch', fetchMock);
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -103,8 +122,7 @@ describe('EscrowDetailView signing status', () => {
     );
 
     render(<EscrowDetailView params={params} />);
-    fireEvent.change(screen.getByLabelText('Approver funds'), { target: { value: '60' } });
-    fireEvent.change(screen.getByLabelText('Receiver funds'), { target: { value: '40' } });
+    await enterSplit('60', '40');
     fireEvent.click(screen.getByRole('button', { name: 'Resolve Dispute' }));
 
     const status = await screen.findByRole('status');
@@ -112,16 +130,15 @@ describe('EscrowDetailView signing status', () => {
     expect(status.getAttribute('aria-live')).toBe('polite');
 
     // Build request: same route and body as before, now with an Idempotency-Key.
-    const [buildUrl, buildInit] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string>; body: string }];
+    // Build request: roles, not addresses — the API maps them to the escrow's own wallets.
+    const [buildUrl, buildInit] = actionCalls()[0] as [string, { headers: Record<string, string>; body: string }];
     expect(buildUrl).toContain('/api/escrow/resolve-dispute');
     expect(buildInit.headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
     expect(JSON.parse(buildInit.body)).toEqual({
-      contractId: 'CONTRACT',
       engagementId: 'eng-1',
-      disputeResolver: ADDRESS,
       distributions: [
-        { address: SENDER, amount: 60 },
-        { address: RECEIVER, amount: 40 },
+        { role: 'approver', amount: 60 },
+        { role: 'serviceProvider', amount: 40 },
       ],
     });
     expect(mocks.signXDR).toHaveBeenCalledWith('XDR-1', 'Test SDF Network ; September 2015');
@@ -129,7 +146,7 @@ describe('EscrowDetailView signing status', () => {
     await act(async () => releaseSignature('SIGNED_XDR'));
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Resolving dispute: Done'));
-    const [submitUrl, submitInit] = fetchMock.mock.calls[1] as [string, { body: string }];
+    const [submitUrl, submitInit] = actionCalls()[1] as [string, { body: string }];
     expect(submitUrl).toContain('/api/escrow/send-transaction');
     expect(JSON.parse(submitInit.body)).toMatchObject({ signedXdr: 'SIGNED_XDR', action: 'resolve_dispute' });
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
@@ -161,14 +178,13 @@ describe('EscrowDetailView signing status', () => {
     mocks.signXDR.mockRejectedValueOnce(new WalletRejectedError());
 
     render(<EscrowDetailView params={params} />);
-    fireEvent.change(screen.getByLabelText('Approver funds'), { target: { value: '60' } });
-    fireEvent.change(screen.getByLabelText('Receiver funds'), { target: { value: '40' } });
+    await enterSplit('60', '40');
     fireEvent.click(screen.getByRole('button', { name: 'Resolve Dispute' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('You cancelled the signature.'));
 
     // Change the split, then retry: the new 20/80 split is built and signed.
-    fireEvent.change(screen.getByLabelText('Approver funds'), { target: { value: '20' } });
-    fireEvent.change(screen.getByLabelText('Receiver funds'), { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText('Guest (approver)'), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText('Host (service provider)'), { target: { value: '80' } });
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Resolving dispute: Done'));
 
@@ -178,8 +194,8 @@ describe('EscrowDetailView signing status', () => {
     ][];
     expect(builds).toHaveLength(2);
     expect(JSON.parse(builds[1][1].body).distributions).toEqual([
-      { address: SENDER, amount: 20 },
-      { address: RECEIVER, amount: 80 },
+      { role: 'approver', amount: 20 },
+      { role: 'serviceProvider', amount: 80 },
     ]);
     expect(builds[1][1].headers['Idempotency-Key']).not.toBe(builds[0][1].headers['Idempotency-Key']);
     // A failed attempt does not refresh; the successful retry does, once.
@@ -192,8 +208,7 @@ describe('EscrowDetailView signing status', () => {
     mocks.signXDR.mockRejectedValueOnce(new WalletRejectedError());
 
     render(<EscrowDetailView params={params} />);
-    fireEvent.change(screen.getByLabelText('Approver funds'), { target: { value: '60' } });
-    fireEvent.change(screen.getByLabelText('Receiver funds'), { target: { value: '40' } });
+    await enterSplit('60', '40');
     fireEvent.click(screen.getByRole('button', { name: 'Resolve Dispute' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('You cancelled the signature.'));
 
@@ -222,6 +237,74 @@ describe('EscrowDetailView signing status', () => {
     );
     expect(screen.getByRole('status').textContent).not.toContain('Refresh and retry');
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
+  });
+});
+
+describe('EscrowDetailView disputes (#598)', () => {
+  it('lets the guest open a dispute with a reason after a confirmation step', async () => {
+    mocks.data = escrowData('funded', { approver: ADDRESS, resolver: 'PLATFORM' });
+    render(<EscrowDetailView params={params} />);
+
+    const open = screen.getByRole('button', { name: 'Open Dispute' }) as HTMLButtonElement;
+    expect(open.disabled).toBe(true); // a reason is required
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Other' } });
+    fireEvent.change(screen.getByLabelText('Your reason'), { target: { value: 'Noise all night' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Construction next door' } });
+    expect(screen.getByText('22 of 500 characters')).toBeTruthy();
+    fireEvent.click(open);
+
+    expect(screen.getByText(/stays locked in the escrow until the platform resolves/)).toBeTruthy();
+    expect(actionCalls()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and open dispute' }));
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Opening dispute: Done'));
+    const [buildUrl, buildInit] = actionCalls()[0] as [string, { body: string }];
+    expect(buildUrl).toContain('/api/escrow/dispute');
+    expect(JSON.parse(buildInit.body)).toEqual({ engagementId: 'eng-1', reason: 'Noise all night: Construction next door' });
+  });
+
+  it('lets the host open a dispute too', () => {
+    mocks.data = escrowData('milestone_approved', { marker: ADDRESS, resolver: 'PLATFORM' });
+    render(<EscrowDetailView params={params} />);
+    expect(screen.getByRole('form', { name: 'Open a dispute' })).toBeTruthy();
+  });
+
+  it('never offers "Open a dispute" to the platform wallet', () => {
+    mocks.data = escrowData('funded', { approver: ADDRESS, resolver: ADDRESS });
+    render(<EscrowDetailView params={params} />);
+    expect(screen.queryByRole('form', { name: 'Open a dispute' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open Dispute' })).toBeNull();
+  });
+
+  it('shows the resolver the reason and blocks submit until the split equals the on-chain balance', async () => {
+    mocks.data = escrowData('disputed', { resolver: ADDRESS });
+    mocks.disputeDetails = {
+      engagementId: 'eng-1', status: 'disputed', amount: 100, onChainBalance: 99.9999999,
+      dispute: { reason: 'Property not as described: no hot water', evidence: [], openedBy: SENDER, openedAt: null, recordHash: 'h' },
+    };
+    render(<EscrowDetailView params={params} />);
+
+    expect(await screen.findByText('Property not as described: no hot water')).toBeTruthy();
+    expect(screen.getByText(/opened by the guest/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('split-balance').textContent).toBe('99.9999999 USDC'));
+
+    const resolve = screen.getByRole('button', { name: 'Resolve Dispute' }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText('Guest (approver)'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('Host (service provider)'), { target: { value: '50' } });
+    expect(resolve.disabled).toBe(true);
+    expect(screen.getByText('The split is 0.0000001 USDC over the balance.')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Host (service provider)'), { target: { value: '49.9999999' } });
+    expect(screen.getByTestId('split-remaining').textContent).toBe('0 USDC');
+    expect(resolve.disabled).toBe(false);
+    fireEvent.click(resolve);
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Resolving dispute: Done'));
+    const [, buildInit] = actionCalls()[0] as [string, { body: string }];
+    expect(JSON.parse(buildInit.body).distributions).toEqual([
+      { role: 'approver', amount: 50 },
+      { role: 'serviceProvider', amount: 49.9999999 },
+    ]);
   });
 });
 
