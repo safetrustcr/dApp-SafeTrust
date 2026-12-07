@@ -42,6 +42,16 @@ describe('escrow lifecycle conversation events', () => {
     expect(event).toMatchObject({ event_type, body });
   });
 
+  it('puts the reason a party gave into the dispute message', () => {
+    const event = buildLifecycleEvent({
+      contractId: 'C123',
+      action: 'dispute',
+      toStatus: 'disputed',
+      reason: 'Property not as described: no hot water',
+    });
+    expect(event?.body).toBe('A dispute was opened. The platform will review it.\nReason: Property not as described: no hot water');
+  });
+
   it('builds a stable event key from contract id and type', () => {
     expect(buildEventKey('C123', 'escrow_funded')).toBe('escrow:C123:escrow_funded');
   });

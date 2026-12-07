@@ -25,6 +25,13 @@ import {
   dbResolveDispute,
 } from '../../services/escrow-db.js';
 
+/** The reason stored with a dispute action (dispute.handler), if the party gave one. */
+function disputeReason(payload: Record<string, unknown>): string | null {
+  const record = payload.disputeRecord as { statement?: { reason?: unknown } } | undefined;
+  const reason = record?.statement?.reason;
+  return typeof reason === 'string' && reason.trim() ? reason : null;
+}
+
 export type SubmitContext = {
   txHash: string;
   contractId: string | null;
@@ -79,7 +86,7 @@ export async function applySubmittedAction(pending: PendingAction, ctx: SubmitCo
       await dbReleaseFunds(contractId, String(p.releaseSigner));
       break;
     case 'dispute':
-      await dbDisputeEscrow(contractId, pending.engagement_id, ctx.txHash);
+      await dbDisputeEscrow(contractId, pending.engagement_id, ctx.txHash, disputeReason(p));
       break;
     case 'resolve_dispute':
       await dbResolveDispute(contractId);
