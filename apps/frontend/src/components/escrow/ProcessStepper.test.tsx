@@ -385,6 +385,12 @@ describe('ProcessStepper', () => {
       );
     });
 
+    it('ignores the retired NEXT_PUBLIC_STELLAR_NETWORK variable', () => {
+      vi.stubEnv('STELLAR_NETWORK_PASSPHRASE', 'Test SDF Network ; September 2015');
+      vi.stubEnv('NEXT_PUBLIC_STELLAR_NETWORK', 'pubnet');
+      expect(getStellarNetwork()).toBe('testnet');
+    });
+
     it('renders explorer link with keyboard focus ring and accessible properties', () => {
       const mockTxs: EscrowTransaction[] = [
         {
