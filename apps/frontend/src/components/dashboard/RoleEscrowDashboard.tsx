@@ -1,27 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { DashboardHeader, type EscrowDashboardStats } from "./DashboardHeader";
 import { EscrowsByStatus } from "./EscrowsByStatus";
 import { RecentActivity } from "./RecentActivity";
 import { QuickActions } from "./QuickActions";
 import { EscrowTable } from "./EscrowTable";
 import { AnalyticsDashboard } from "./analytics";
-
-// Placeholder functions for notifications - in a real app, these would be API calls
-async function checkPendingNotifications(): Promise<NotificationData[]> {
-  // In a real implementation, this would fetch from Trustless Work API
-  // const response = await fetch('/api/notifications/pending');
-  // return response.json();
-  return [];
-}
-
-async function checkMilestoneNotifications(): Promise<NotificationData[]> {
-  // In a real implementation, this would fetch from Trustless Work API
-  // const response = await fetch('/api/notifications/milestones');
-  // return response.json();
-  return [];
-}
 
 type EscrowStatus =
   | "pending"
@@ -112,86 +97,11 @@ export function RoleEscrowDashboard({
   dashboardStats = null,
   isLoadingStats = false,
 }: RoleEscrowDashboardProps) {
-  const [notifications, setNotifications] =
-    useState<NotificationData[]>(initialNotifications);
+  const notifications = useMemo(
+    () => sortNotificationsByTimestamp(initialNotifications),
+    [initialNotifications],
+  );
   const [showAnalytics, setShowAnalytics] = useState(false);
-  const [isPolling, setIsPolling] = useState(false);
-  const isMountedRef = useRef(true);
-  const isPollingRef = useRef(false);
-
-  useEffect(() => {
-    setNotifications((prev) => {
-      const mergedById = new Map(
-        prev.map((notification) => [notification.id, notification]),
-      );
-
-      initialNotifications.forEach((notification) => {
-        const existing = mergedById.get(notification.id);
-        mergedById.set(notification.id, {
-          ...notification,
-          read: existing?.read ?? notification.read,
-        });
-      });
-
-      return sortNotificationsByTimestamp(Array.from(mergedById.values()));
-    });
-  }, [initialNotifications]);
-
-   // Real-time updates using Trustless Work notifications
-   useEffect(() => {
-     isMountedRef.current = true;
-     if (isLoading) return;
-
-     const checkUpdates = async () => {
-       // Prevent overlapping requests
-       if (isPollingRef.current) return;
-       isPollingRef.current = true;
-
-       try {
-         if (isMountedRef.current) setIsPolling(true);
-         const pendingNotifications = await checkPendingNotifications();
-         const milestoneUpdates = await checkMilestoneNotifications();
-
-         // Combine and deduplicate notifications
-         const allNotifications = [...pendingNotifications, ...milestoneUpdates];
-         const uniqueNotifications = allNotifications.filter(
-           (notif, index, self) =>
-             index === self.findIndex((n) => n.id === notif.id),
-         );
-
-         if (uniqueNotifications.length > 0 && isMountedRef.current) {
-           setNotifications((prev) => {
-             // Merge with existing notifications, avoiding duplicates
-             const existingIds = new Set(prev.map((n) => n.id));
-             const newNotifications = uniqueNotifications.filter(
-               (n) => !existingIds.has(n.id),
-             );
-             return sortNotificationsByTimestamp([...prev, ...newNotifications]);
-           });
-         }
-       } catch (error) {
-         console.error("Error checking for updates:", error);
-       } finally {
-         isPollingRef.current = false;
-         if (isMountedRef.current) {
-           setIsPolling(false);
-         }
-       }
-     };
-
-     // Initial check
-     checkUpdates();
-
-     // Poll every 15 seconds
-     const interval = setInterval(checkUpdates, 15000);
-
-     // Cleanup function
-     return () => {
-       isMountedRef.current = false;
-       isPollingRef.current = false;
-       clearInterval(interval);
-     };
-   }, [isLoading]);
 
   if (isLoading) {
     return (

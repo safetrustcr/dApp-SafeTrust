@@ -7,13 +7,16 @@ import type {
   EscrowData,
   NotificationData,
 } from "@/components/dashboard/RoleEscrowDashboard";
-import {
-  generateMockNotifications,
-} from "@/lib/mockData";
+import { buildEscrowNotifications, type EscrowTransactionEvent } from "@/lib/escrow-notifications";
+import { useSessionView } from "@/lib/session/use-session-view";
 import { useGlobalAuthenticationStore } from "@/core/store/data";
 import { getUserRole } from "@/utils/role-utils";
 import { mapDbStatusToDashboardStatus } from "@/utils/escrow-utils";
-import { GET_ESCROWS, GET_ESCROW_DASHBOARD_STATS } from "@/graphql/queries/escrow-queries";
+import {
+  GET_ESCROWS,
+  GET_ESCROW_DASHBOARD_STATS,
+  GET_ESCROW_NOTIFICATIONS,
+} from "@/graphql/queries/escrow-queries";
 
 const DASHBOARD_ESCROW_LIMIT = 50;
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -189,46 +192,16 @@ const mapEscrows = (
   });
 };
 
-const notificationTypeByStatus: Record<DashboardEscrowStatus, NotificationData["type"]> = {
-  pending: "alert",
-  funded: "payment",
-  check_in_approved: "milestone",
-  check_out_approved: "milestone",
-  completed: "milestone",
-  cancelled: "alert",
-};
+const NOTIFICATION_EVENT_LIMIT = 50;
 
-const notificationMessageByStatus: Record<DashboardEscrowStatus, string> = {
-  pending: "is pending signature",
-  funded: "has been funded",
-  check_in_approved: "has check-in approved",
-  check_out_approved: "has check-out approved",
-  completed: "has been completed",
-  cancelled: "was cancelled",
-};
-
-const deriveNotifications = (escrows: EscrowData[]): NotificationData[] => {
-  const now = Date.now();
-
-  return escrows
-    .filter((escrow) => {
-      const updatedAt = new Date(escrow.updatedAt).getTime();
-      return !Number.isNaN(updatedAt) && now - updatedAt <= ONE_DAY_IN_MS;
-    })
-    .map((escrow) => ({
-      id: `${escrow.id}-${escrow.status}-${escrow.updatedAt}`,
-      type: notificationTypeByStatus[escrow.status],
-      message: `Escrow ${escrow.metadata?.bookingId ?? escrow.id} ${
-        notificationMessageByStatus[escrow.status]
-      }`,
-      timestamp: escrow.updatedAt,
-      read: false,
-      escrowId: escrow.id,
-    }));
+type EscrowNotificationsQuery = {
+  escrow_transactions?: EscrowTransactionEvent[];
+  user_wallets?: Array<{ wallet_address: string }>;
 };
 
 export function RoleEscrowDashboardPage() {
   const [userRole, setUserRole] = useState<"guest" | "hotel" | "admin">("guest");
+  const { roles } = useSessionView();
 
   useEffect(() => {
     const role = getUserRole();
@@ -254,12 +227,21 @@ export function RoleEscrowDashboardPage() {
     pollInterval: 15000,
   });
 
+  const {
+    data: notificationsData,
+    refetch: refetchNotifications,
+  } = useQuery<EscrowNotificationsQuery>(GET_ESCROW_NOTIFICATIONS, {
+    variables: { limit: NOTIFICATION_EVENT_LIMIT },
+    pollInterval: 15000,
+  });
+
   const handleRefresh = useCallback(async () => {
     await Promise.all([
       refetchEscrows().catch(() => {}),
       refetchStats().catch(() => {}),
+      refetchNotifications().catch(() => {}),
     ]);
-  }, [refetchEscrows, refetchStats]);
+  }, [refetchEscrows, refetchStats, refetchNotifications]);
 
   const escrows: EscrowData[] = (escrowsData?.escrows ?? []).map((e: any) => ({
     id: e.id,
@@ -285,7 +267,23 @@ export function RoleEscrowDashboardPage() {
   //   statistics. This is required because public.escrows only tracks security deposits, while
   //   trustless_work_escrows contains the authoritative full value and status breakdown.
   // Both sources are required and distinct; counts/totals differ because GET_ESCROWS is user-scoped.
-  const notifications = generateMockNotifications(escrows);
+  // Notifications are real: lifecycle rows from escrow_transactions plus what
+  // the user must do next on each escrow, from its status and their wallets.
+  const isAdmin = roles.includes("admin");
+  const notifications = useMemo(
+    () =>
+      buildEscrowNotifications(
+        escrowsData?.escrows ?? [],
+        notificationsData?.escrow_transactions ?? [],
+        {
+          walletAddresses: new Set(
+            (notificationsData?.user_wallets ?? []).map((w) => w.wallet_address),
+          ),
+          isAdmin,
+        },
+      ),
+    [escrowsData, notificationsData, isAdmin],
+  );
 
   const dashboardStats = statsData ? {
     total: statsData.total?.aggregate?.count ?? 0,
