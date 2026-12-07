@@ -58,6 +58,24 @@ FIREBASE_PRIVATE_KEY=...
   confirms submitted transactions on Horizon (`apps/api/src/services/escrow-reconcile.ts`).
   If the secrets differ, every cron call returns 401.
 
+### Configure the web app
+
+Copy `apps/frontend/.env.example` to `apps/frontend/.env.local`. Each variable
+there says which code reads it. For a testnet booking check:
+
+```env
+NEXT_PUBLIC_FIREBASE_API_KEY=...            # and the other NEXT_PUBLIC_FIREBASE_* values
+NEXT_PUBLIC_HASURA_GRAPHQL_URL=http://localhost:8080/v1/graphql
+HASURA_ADMIN_SECRET=<infra/backend/.env value>
+NEXT_PUBLIC_BACKEND_URL=http://localhost:3002
+STELLAR_NETWORK_PASSPHRASE="Test SDF Network ; September 2015"   # same as apps/api
+NEXT_PUBLIC_E2E_WALLET=false
+```
+
+- The web app never calls Trustless Work: `TRUSTLESS_WORK_API_*` stay in `apps/api/.env`.
+- `STELLAR_NETWORK_PASSPHRASE` is the only network setting on both sides.
+- `NEXT_PUBLIC_E2E_WALLET=true` belongs only in `apps/frontend/.env.e2e.local`.
+
 ## 3. Provision the testnet accounts
 
 ```bash
