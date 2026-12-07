@@ -209,7 +209,7 @@ export function registerHasuraTools(server: McpServer) {
       inputSchema: {
         query: z.string().min(1).describe('GraphQL query document'),
         variables: z
-          .record(z.unknown())
+          .record(z.string(), z.unknown())
           .optional()
           .describe('Variables object matching the query definition'),
       },
