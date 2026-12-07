@@ -302,3 +302,24 @@ export const GET_ESCROW_TRANSACTIONS = gql`
 `;
 
 export const GetEscrowTransactions = GET_ESCROW_TRANSACTIONS;
+
+/**
+ * Dashboard notifications: the latest lifecycle transactions and the caller's
+ * own wallets. Hasura permissions limit both to the signed-in user.
+ */
+export const GET_ESCROW_NOTIFICATIONS = gql`
+  query GetEscrowNotifications($limit: Int!) {
+    escrow_transactions(order_by: { created_at: desc }, limit: $limit) {
+      id
+      engagement_id
+      contract_id
+      action
+      to_status
+      tx_hash
+      created_at
+    }
+    user_wallets {
+      wallet_address
+    }
+  }
+`;
