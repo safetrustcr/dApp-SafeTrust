@@ -66,20 +66,13 @@ export function statusToStep(status: EscrowDetailStatus): 1 | 2 | 3 | 4 {
 }
 
 /**
- * Reads the network configuration to determine whether to link to Stellar testnet or pubnet explorer.
+ * Picks the Stellar Expert network from STELLAR_NETWORK_PASSPHRASE, the one
+ * network setting shared with apps/api. Anything but the public passphrase is testnet.
  */
 export function getStellarNetwork(): 'testnet' | 'pubnet' {
-  const passphrase = process.env.STELLAR_NETWORK_PASSPHRASE;
-  const envNet = process.env.NEXT_PUBLIC_STELLAR_NETWORK;
-  if (
-    passphrase === 'Public Global Stellar Network ; September 2015' ||
-    envNet === 'pubnet' ||
-    envNet === 'public' ||
-    envNet === 'mainnet'
-  ) {
-    return 'pubnet';
-  }
-  return 'testnet';
+  return process.env.STELLAR_NETWORK_PASSPHRASE === 'Public Global Stellar Network ; September 2015'
+    ? 'pubnet'
+    : 'testnet';
 }
 
 /**
