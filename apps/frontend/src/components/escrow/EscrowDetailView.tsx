@@ -26,6 +26,10 @@ import {
 import { EscrowPendingView } from '@/components/escrow/views/EscrowPendingView';
 import { EscrowStatusView } from '@/components/escrow/views/EscrowStatusView';
 import { WalletSigningStatus } from '@/components/escrow/WalletSigningStatus';
+import { OpenDisputePanel } from '@/components/escrow/dispute/OpenDisputePanel';
+import { DisputeReasonCard, DisputeResolverPanel } from '@/components/escrow/dispute/DisputeResolverPanel';
+import { getDisputeDetails, type DisputeDetails } from '@/lib/api/escrow';
+import { checkDisputeSplit } from '@/lib/dispute-split';
 
 type InvoiceApartment = {
   name: string | null;
@@ -957,8 +961,11 @@ export default function EscrowDetailView({
   // Which action WalletSigningStatus is reporting on (the latest one started).
   const [activeAction, setActiveAction] = useState<EscrowAction | null>(null);
   const [errorMessages, setErrorMessages] = useState<string[]>([]);
-  const [approverFunds, setApproverFunds] = useState(0);
-  const [receiverFunds, setReceiverFunds] = useState(0);
+  // Resolver split, kept as typed text so 7-decimal amounts are never rounded.
+  const [guestAmount, setGuestAmount] = useState('');
+  const [hostAmount, setHostAmount] = useState('');
+  const [disputeDetails, setDisputeDetails] = useState<DisputeDetails | null>(null);
+  const [disputeDetailsFailed, setDisputeDetailsFailed] = useState(false);
   const [completionNote, setCompletionNote] = useState('');
 
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.escrowId);
@@ -1052,9 +1059,42 @@ export default function EscrowDetailView({
     canMarkMilestone && isMarker && checkInMilestone?.status === 'pending' && isHotelMilestoneReady;
   const showApproveButton = canMarkMilestone && isApprover && checkInMilestone?.status === 'completed';
   const showReleaseButton = canRelease && isReleaseSigner;
-  // Either party may open a dispute; the resolver (platform) never may.
-  const showDisputeButton = canDispute && (isApprover || isMarker);
+  // Either party may open a dispute; the resolver (platform) never may, and the contract rejects it.
+  const showDisputeButton = canDispute && (isApprover || isMarker) && !isResolver;
   const showResolveButton = canResolve && isResolver;
+
+  // While disputed: the reason the party gave and the on-chain balance to split.
+  const disputeEngagementId = canResolve ? escrow?.engagement_id ?? null : null;
+  useEffect(() => {
+    if (!disputeEngagementId) {
+      setDisputeDetails(null);
+      return;
+    }
+    let cancelled = false;
+    setDisputeDetailsFailed(false);
+    getDisputeDetails(disputeEngagementId)
+      .then((details) => { if (!cancelled) setDisputeDetails(details); })
+      .catch((err) => {
+        console.error('[escrow] dispute details unavailable:', err);
+        if (!cancelled) setDisputeDetailsFailed(true);
+      });
+    return () => { cancelled = true; };
+  }, [disputeEngagementId]);
+
+  const onChainBalance = disputeDetails?.onChainBalance ?? null;
+  const storedAmount = disputeDetails?.amount ?? (disputeDetailsFailed ? escrow?.amount ?? null : null);
+  const splitBalance = onChainBalance ?? storedAmount;
+  const splitBalanceSource: 'on-chain' | 'stored' | null =
+    onChainBalance !== null ? 'on-chain' : storedAmount !== null && storedAmount !== undefined ? 'stored' : null;
+  const disputeSplit = checkDisputeSplit(guestAmount, hostAmount, splitBalance);
+  const openedDispute = disputeDetails?.dispute ?? null;
+  const openedByLabel = openedDispute
+    ? openedDispute.openedBy === escrow?.sender_address
+      ? 'guest'
+      : openedDispute.openedBy === escrow?.receiver_address
+        ? 'host'
+        : null
+    : null;
 
   const handleFundEscrow = useCallback(async () => {
     if (!escrow?.contract_id || !address || !escrow.engagement_id || !escrow.amount || !escrow.receiver_address) {
@@ -1173,7 +1213,7 @@ export default function EscrowDetailView({
     if (result) await refetch();
   }, [escrow, address, execute, refetch]);
 
-  const handleOpenDispute = useCallback(async () => {
+  const handleOpenDispute = useCallback(async (reason: string) => {
     if (!escrow?.contract_id || !address || !escrow.engagement_id || !escrow.sender_address || !escrow.receiver_address) {
       setErrorMessages(['Missing required escrow data to open a dispute.']);
       return;
@@ -1185,6 +1225,8 @@ export default function EscrowDetailView({
       apiRoute: '/api/escrow/dispute',
       apiBody: {
         engagementId: escrow.engagement_id,
+        // Stored by apps/api with the action and shown to the parties and the resolver.
+        reason,
       },
       sendTransactionBody: {
         action: 'dispute',
@@ -1203,8 +1245,9 @@ export default function EscrowDetailView({
       return;
     }
 
-    if (approverFunds + receiverFunds !== escrow.amount) {
-      setErrorMessages([`Approver funds + receiver funds must equal the escrow amount (${escrow.amount}).`]);
+    // Compared in stroops against the on-chain balance; never a float comparison.
+    if (!disputeSplit.valid) {
+      setErrorMessages([disputeSplit.problem ?? 'The split must add up exactly to the escrow balance.']);
       return;
     }
 
@@ -1212,14 +1255,10 @@ export default function EscrowDetailView({
     setActiveAction('resolve');
     const result = await execute({
       apiRoute: '/api/escrow/resolve-dispute',
+      // The API maps each role to the escrow's own address; the browser can't redirect funds.
       apiBody: {
-        contractId: escrow.contract_id,
         engagementId: escrow.engagement_id,
-        disputeResolver: address,
-        distributions: [
-          { address: escrow.sender_address, amount: approverFunds },
-          { address: escrow.receiver_address, amount: receiverFunds },
-        ],
+        distributions: disputeSplit.distributions,
       },
       sendTransactionBody: {
         action: 'resolve_dispute',
@@ -1230,7 +1269,7 @@ export default function EscrowDetailView({
       },
     });
     if (result) await refetch();
-  }, [escrow, address, execute, refetch, approverFunds, receiverFunds]);
+  }, [escrow, address, execute, refetch, disputeSplit]);
 
   // Retry repeats the last action with the same idempotency keys; refresh the
   // escrow on success exactly as the action handlers do. A dispute resolution
@@ -1431,44 +1470,32 @@ export default function EscrowDetailView({
             )}
 
             {showDisputeButton && (
-              <EscrowActionButton
-                action="dispute"
-                status={status}
+              <OpenDisputePanel
                 isLoading={actioning}
-                onClick={handleOpenDispute}
+                onSubmit={(reason) => void handleOpenDispute(reason)}
+              />
+            )}
+
+            {canResolve && openedDispute && (
+              <DisputeReasonCard
+                reason={openedDispute.reason}
+                openedByLabel={openedByLabel}
+                openedAt={openedDispute.openedAt}
               />
             )}
 
             {showResolveButton && (
-              <EscrowActionButton
-                action="resolve"
-                status={status}
+              <DisputeResolverPanel
+                balance={splitBalance === null || splitBalance === undefined ? null : String(splitBalance)}
+                balanceSource={splitBalanceSource}
+                guestAmount={guestAmount}
+                hostAmount={hostAmount}
+                onGuestAmountChange={setGuestAmount}
+                onHostAmountChange={setHostAmount}
+                split={disputeSplit}
                 isLoading={actioning}
-                onClick={handleResolveDispute}
-              >
-                <div style={{ display: 'grid', gap: '0.6rem', marginBottom: '0.9rem' }}>
-                  <label style={{ fontSize: '0.82rem', color: '#374151' }}>
-                    Approver funds
-                    <input
-                      type="number"
-                      min={0}
-                      value={approverFunds}
-                      onChange={(event) => setApproverFunds(Number(event.target.value))}
-                      style={{ ...styles.input, minHeight: 'auto', marginTop: '0.3rem' }}
-                    />
-                  </label>
-                  <label style={{ fontSize: '0.82rem', color: '#374151' }}>
-                    Receiver funds
-                    <input
-                      type="number"
-                      min={0}
-                      value={receiverFunds}
-                      onChange={(event) => setReceiverFunds(Number(event.target.value))}
-                      style={{ ...styles.input, minHeight: 'auto', marginTop: '0.3rem' }}
-                    />
-                  </label>
-                </div>
-              </EscrowActionButton>
+                onSubmit={() => void handleResolveDispute()}
+              />
             )}
 
             {activeAction && (
