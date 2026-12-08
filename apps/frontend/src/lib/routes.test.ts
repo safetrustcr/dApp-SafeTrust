@@ -15,7 +15,7 @@ describe('routes', () => {
       '/rent?location=San+Jos%C3%A9',
     );
     expect(routes.suggestions(new URLSearchParams({ selected: 'listing-uuid' }))).toBe(
-      '/dashboard/guest/suggestions?selected=listing-uuid',
+      '/suggestions?selected=listing-uuid',
     );
   });
 

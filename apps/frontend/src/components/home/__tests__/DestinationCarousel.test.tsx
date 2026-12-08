@@ -3,8 +3,21 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicRentalProperty } from "@safetrust/types";
 import DestinationCarousel, {
+  DestinationStrip,
   destinationsFromListings,
 } from "../DestinationCarousel";
+
+const listingsState: {
+  current: {
+    properties: PublicRentalProperty[];
+    loading: boolean;
+    error: string;
+  };
+} = { current: { properties: [], loading: false, error: "" } };
+
+vi.mock("@/hooks/use-listings", () => ({
+  useListings: () => ({ ...listingsState.current, refetch: vi.fn() }),
+}));
 
 vi.mock("next/image", () => ({
   default: ({ src, alt }: { src: string; alt: string }) => (
@@ -41,13 +54,11 @@ describe("destinationsFromListings", () => {
       listing("4", "Alajuela"),
     ]);
 
-    expect(destinations.map(({ city, listings }) => [city, listings])).toEqual(
-      [
-        ["San José", 2],
-        ["Alajuela", 1],
-        ["Heredia", 1],
-      ],
-    );
+    expect(destinations.map(({ city, listings }) => [city, listings])).toEqual([
+      ["San José", 2],
+      ["Alajuela", 1],
+      ["Heredia", 1],
+    ]);
   });
 
   it("uses the first listing image found for the city and skips blank cities", () => {
@@ -65,14 +76,34 @@ describe("destinationsFromListings", () => {
 });
 
 describe("DestinationCarousel", () => {
-  it("renders nothing without listings", () => {
-    const { container } = render(<DestinationCarousel properties={[]} />);
+  it.each([
+    [
+      "loading",
+      { properties: [listing("1", "San José")], loading: true, error: "" },
+    ],
+    ["failing", { properties: [], loading: false, error: "API down" }],
+    ["empty", { properties: [], loading: false, error: "" }],
+  ])("stays hidden while %s", (_state, value) => {
+    listingsState.current = value;
+    const { container } = render(<DestinationCarousel />);
     expect(container.innerHTML).toBe("");
   });
 
+  it("shows the cities of the loaded listings", () => {
+    listingsState.current = {
+      properties: [listing("1", "Heredia")],
+      loading: false,
+      error: "",
+    };
+    render(<DestinationCarousel />);
+    expect(screen.getByRole("link", { name: /Heredia/ })).toBeTruthy();
+  });
+});
+
+describe("DestinationStrip", () => {
   it("links each city to /rent filtered by that city", () => {
     render(
-      <DestinationCarousel
+      <DestinationStrip
         properties={[listing("1", "San José"), listing("2", "San José")]}
       />,
     );

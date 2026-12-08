@@ -1,20 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PublicRentalProperty } from "@safetrust/types";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import HomePage from "../page";
 
-const push = vi.fn();
-const refetch = vi.fn();
-const listingsState: {
-  current: {
-    properties: PublicRentalProperty[];
-    loading: boolean;
-    error: string;
-  };
-} = { current: { properties: [], loading: false, error: "" } };
-
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 vi.mock("next/image", () => ({
   default: ({ src, alt }: { src: string; alt: string }) => (
@@ -40,21 +29,24 @@ vi.mock("@/components/layouts/SearchHeader", () => ({
 }));
 
 vi.mock("@/hooks/use-listings", () => ({
-  useListings: () => ({ ...listingsState.current, refetch }),
+  useListings: () => ({
+    properties: [
+      {
+        id: "1",
+        kind: "apartment",
+        name: "Stay 1",
+        description: null,
+        address: "1 Main St",
+        city: "San José",
+        price: 100,
+        images: [],
+      },
+    ],
+    loading: false,
+    error: "",
+    refetch: vi.fn(),
+  }),
 }));
-
-function listing(id: string, city = "San José"): PublicRentalProperty {
-  return {
-    id,
-    kind: "apartment",
-    name: `Stay ${id}`,
-    description: null,
-    address: `${id} Main St`,
-    city,
-    price: 100,
-    images: [],
-  };
-}
 
 beforeAll(() => {
   // motion's useInView and useReducedMotion need these browser APIs.
@@ -81,16 +73,10 @@ beforeAll(() => {
   );
 });
 
-beforeEach(() => {
-  push.mockReset();
-  refetch.mockReset();
-  listingsState.current = { properties: [], loading: false, error: "" };
-});
-
 afterEach(cleanup);
 
 describe("HomePage", () => {
-  it("renders the hero, calls to action and escrow steps", () => {
+  it("renders the hero with its two calls to action", () => {
     render(<HomePage />);
 
     expect(
@@ -102,6 +88,7 @@ describe("HomePage", () => {
     expect(
       screen.getByRole("link", { name: "Find a place" }).getAttribute("href"),
     ).toBe("/rent");
+
     // Hero and footer both link here, through the dApp login's ?next= param.
     const listLinks = screen.getAllByRole("link", {
       name: "List your property",
@@ -112,7 +99,26 @@ describe("HomePage", () => {
         "/login?next=%2Fdashboard%2Fapartments%2Fnew",
       );
     }
-    expect(screen.getByText("Released at check-out")).toBeTruthy();
+  });
+
+  it("matches the new design: no search box or featured grid", () => {
+    render(<HomePage />);
+
+    expect(screen.queryByLabelText("City or neighborhood")).toBeNull();
+    expect(screen.queryByText("Featured stays")).toBeNull();
+  });
+
+  it("shows destinations from real listings, partners and escrow steps", () => {
+    render(<HomePage />);
+
+    expect(screen.getByText("Popular destinations")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /San José/ })).toBeTruthy();
+    expect(screen.getByText("Supported by")).toBeTruthy();
+    expect(
+      screen.getAllByRole("listitem").some((item) =>
+        item.textContent?.includes("Released at check-out"),
+      ),
+    ).toBe(true);
   });
 
   it("has no dead mobile menu button: the home page has no sidebar", () => {
@@ -120,62 +126,5 @@ describe("HomePage", () => {
     expect(
       screen.queryByRole("button", { name: "Toggle navigation menu" }),
     ).toBeNull();
-  });
-
-  it("searches /rent by location", () => {
-    render(<HomePage />);
-
-    fireEvent.change(screen.getByLabelText("City or neighborhood"), {
-      target: { value: "  Heredia " },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Search stays" }));
-
-    expect(push).toHaveBeenCalledWith("/rent?location=Heredia");
-  });
-
-  it("shows a loading state without destinations", () => {
-    listingsState.current = { properties: [], loading: true, error: "" };
-    render(<HomePage />);
-
-    expect(
-      screen.getByRole("status", { name: "Loading featured stays" }),
-    ).toBeTruthy();
-    expect(screen.queryByText("Popular destinations")).toBeNull();
-  });
-
-  it("shows an error with a retry", () => {
-    listingsState.current = {
-      properties: [],
-      loading: false,
-      error: "Cannot reach the SafeTrust API.",
-    };
-    render(<HomePage />);
-
-    expect(screen.getByRole("alert").textContent).toContain(
-      "couldn't load stays",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(refetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows an empty state when there are no listings", () => {
-    render(<HomePage />);
-    expect(screen.getByText("No stays are available right now.")).toBeTruthy();
-  });
-
-  it("features at most six real listings and groups them into destinations", () => {
-    listingsState.current = {
-      properties: Array.from({ length: 8 }, (_, index) =>
-        listing(String(index + 1), index < 5 ? "San José" : "Heredia"),
-      ),
-      loading: false,
-      error: "",
-    };
-    render(<HomePage />);
-
-    expect(screen.getAllByText(/^Stay \d$/)).toHaveLength(6);
-    expect(screen.getByText("Popular destinations")).toBeTruthy();
-    expect(screen.getByText("5 stays")).toBeTruthy();
-    expect(screen.getByText("3 stays")).toBeTruthy();
   });
 });

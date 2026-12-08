@@ -3,7 +3,11 @@
 import Link from "next/link";
 import type { PublicRentalProperty } from "@safetrust/types";
 import { Image } from "@/components/ui/image";
+import { useListings } from "@/hooks/use-listings";
 import { routes } from "@/lib/routes";
+
+/** Listings sampled from apps/api to build the strip. */
+const LISTING_SAMPLE = 24;
 
 /** One place there is something to book, and how much. */
 export interface Destination {
@@ -38,9 +42,16 @@ export function destinationsFromListings(
 
 /**
  * A horizontally scrollable strip of the cities that currently have listings,
- * each linking into /rent filtered by that city.
+ * each linking into /rent filtered by that city. Listings come from apps/api
+ * (/api/listings); while they load, or if they fail, the strip stays hidden.
  */
-export default function DestinationCarousel({
+export default function DestinationCarousel() {
+  const { properties, loading, error } = useListings({ limit: LISTING_SAMPLE });
+  return loading || error ? null : <DestinationStrip properties={properties} />;
+}
+
+/** The strip itself, for already-loaded listings. */
+export function DestinationStrip({
   properties,
 }: {
   properties: PublicRentalProperty[];

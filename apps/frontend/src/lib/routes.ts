@@ -12,7 +12,7 @@ export const routes = {
   bookApartment: (id: string) => `/apartment/${id}/escrow/create`,
   bookHotel: (id: string) => `/hotel/${id}/escrow/create`,
   suggestions: (query?: URLSearchParams) =>
-    withQuery('/dashboard/guest/suggestions', query),
+    withQuery('/suggestions', query),
   conversation: (id: string) => `/dashboard/messages/${id}`,
   login: (next?: string) =>
     next ? withQuery('/login', new URLSearchParams({ next })) : '/login',
