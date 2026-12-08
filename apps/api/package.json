@@ -21,7 +21,7 @@
     "firebase-admin": "^14.3.0",
     "@safetrust/types": "workspace:*",
     "@stellar/stellar-sdk": "^15.0.1",
-    "ws": "^8.21.3"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/cors": "^2.8.0",
