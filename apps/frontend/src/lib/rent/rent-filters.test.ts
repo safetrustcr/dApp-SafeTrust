@@ -85,7 +85,7 @@ describe("URL round trip", () => {
       new URLSearchParams("kind=hotel&ref=home"),
     );
     expect(query.toString()).toBe(
-      "ref=home&kind=apartment%2Chotel&locations=San+Jos%C3%A9%2CHeredia&maxPrice=500&sort=price-low",
+      "ref=home&kind=apartment%2Chotel&locations=San+Jos%C3%A9&locations=Heredia&maxPrice=500&sort=price-low",
     );
     expect(parseRentFilters(query)).toEqual(
       filters({
@@ -95,6 +95,23 @@ describe("URL round trip", () => {
         sort: "price-low",
       }),
     );
+  });
+
+  it("keeps a location whose name contains a comma", () => {
+    const query = rentFiltersToQuery(
+      filters({ locations: ["San Francisco, CA", "Heredia"] }),
+    );
+    expect(parseRentFilters(query).locations).toEqual([
+      "San Francisco, CA",
+      "Heredia",
+    ]);
+  });
+
+  it("still reads earlier comma-joined province links", () => {
+    expect(
+      parseRentFilters(new URLSearchParams("locations=San+Jos%C3%A9%2CHeredia"))
+        .locations,
+    ).toEqual(["San José", "Heredia"]);
   });
 });
 
@@ -109,6 +126,19 @@ describe("applyRentFilters", () => {
     expect(
       ids(applyRentFilters(LISTINGS, filters({ location: "san jose" }))),
     ).toEqual(["a1", "h1", "h2"]);
+  });
+
+  it("finds a listing by its own city when its province comes from the address", () => {
+    const escazu = listing({
+      id: "esc",
+      kind: "hotel",
+      city: "Escazú",
+      address: "123 Main St, San José",
+      location: "San José",
+    });
+    expect(
+      ids(applyRentFilters([...LISTINGS, escazu], filters({ location: "Escazú" }))),
+    ).toEqual(["esc"]);
   });
 
   it("drops listings without a rate once a price filter is set", () => {

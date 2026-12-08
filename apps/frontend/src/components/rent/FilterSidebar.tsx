@@ -16,6 +16,11 @@ export interface FilterSidebarProps {
   facets: RentFacets;
   onChange: (patch: Partial<RentFilters>) => void;
   onReset: () => void;
+  /**
+   * Changes whenever the page resets the filters (any reset button), so a
+   * price change still waiting to commit is dropped with the slider.
+   */
+  resetKey?: number;
   className?: string;
 }
 
@@ -36,11 +41,21 @@ export function FilterSidebar({
   facets,
   onChange,
   onReset,
+  resetKey = 0,
   className,
 }: FilterSidebarProps) {
   // Remounting the slider on Clear all drops a change still waiting to commit.
   const [resetCount, setResetCount] = useState(0);
   const bounds = facets.priceBounds;
+  // A selected location the other filters now exclude stays listed (count 0),
+  // so it can still be unchecked on its own.
+  const listed = new Set(facets.locations.map(({ location }) => location));
+  const locationOptions = [
+    ...facets.locations,
+    ...filters.locations
+      .filter((location) => !listed.has(location))
+      .map((location) => ({ location, count: 0 })),
+  ];
 
   return (
     <div className={className}>
@@ -61,7 +76,7 @@ export function FilterSidebar({
         <section aria-label="Price range">
           <h2 className="text-sm font-semibold text-foreground">Price range</h2>
           <PriceRangeSlider
-            key={resetCount}
+            key={`${resetKey}:${resetCount}`}
             min={Math.min(filters.minPrice ?? bounds.min, bounds.max)}
             max={Math.min(filters.maxPrice ?? bounds.max, bounds.max)}
             bounds={bounds}
@@ -81,7 +96,7 @@ export function FilterSidebar({
         <div>
           <FilterChecklist
             legend="Location"
-            options={facets.locations.map(({ location, count }) => ({
+            options={locationOptions.map(({ location, count }) => ({
               value: location,
               label: location,
               count,

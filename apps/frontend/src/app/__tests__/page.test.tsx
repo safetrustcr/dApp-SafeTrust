@@ -89,22 +89,24 @@ describe("HomePage", () => {
       screen.getByRole("link", { name: "Find a place" }).getAttribute("href"),
     ).toBe("/rent");
 
-    // Hero and footer both link here, through the dApp login's ?next= param.
+    // Hero and footer link straight here; the middleware handles sign-in.
     const listLinks = screen.getAllByRole("link", {
       name: "List your property",
     });
     expect(listLinks).toHaveLength(2);
     for (const link of listLinks) {
-      expect(link.getAttribute("href")).toBe(
-        "/login?next=%2Fdashboard%2Fapartments%2Fnew",
-      );
+      expect(link.getAttribute("href")).toBe("/dashboard/apartments/new");
     }
   });
 
-  it("matches the new design: no search box or featured grid", () => {
+  it("searches a city on /rent without client-side state", () => {
     render(<HomePage />);
 
-    expect(screen.queryByLabelText("City or neighborhood")).toBeNull();
+    const input = screen.getByLabelText("City or neighborhood");
+    expect(input.getAttribute("name")).toBe("location");
+    const form = screen.getByRole("search");
+    expect(form.getAttribute("action")).toBe("/rent");
+    expect(form.getAttribute("method")).toBeNull(); // GET
     expect(screen.queryByText("Featured stays")).toBeNull();
   });
 

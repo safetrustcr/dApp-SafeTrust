@@ -22,9 +22,11 @@ export function ListingCard({
     area && !normalize(property.address).includes(normalize(area))
       ? [property.address, area].filter(Boolean).join(", ")
       : property.address;
+  // A hotel booking needs a room and dates first, which create the
+  // reservation its escrow is keyed by; an apartment goes straight to escrow.
   const bookHref =
     property.kind === "hotel"
-      ? routes.bookHotel(property.id)
+      ? routes.hotelDetails(property.id)
       : routes.bookApartment(property.id);
 
   return (

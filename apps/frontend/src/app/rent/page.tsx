@@ -57,7 +57,13 @@ function RentListingPage() {
       ),
       { scroll: false },
     );
-  const reset = () => router.push(routes.rent(), { scroll: false });
+  // Every reset path bumps the key, dropping a price change still pending in
+  // either sidebar's slider.
+  const [resetKey, setResetKey] = useState(0);
+  const reset = () => {
+    setResetKey((key) => key + 1);
+    router.push(routes.rent(), { scroll: false });
+  };
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     update({ location: search.trim() });
@@ -65,7 +71,7 @@ function RentListingPage() {
 
   const activeCount = activeFilterCount(filters);
   const ready = !loading && !error;
-  const sidebar = { filters, facets, onChange: update, onReset: reset };
+  const sidebar = { filters, facets, onChange: update, onReset: reset, resetKey };
 
   return (
     <RentMotion>

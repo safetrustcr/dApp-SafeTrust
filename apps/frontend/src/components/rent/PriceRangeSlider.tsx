@@ -36,17 +36,28 @@ export function PriceRangeSlider({
     max: committedMax,
   });
   const pendingCommit = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The last range this slider sent, to tell its own URL updates from others.
+  const lastSent = useRef<{ min: number; max: number } | null>(null);
   // Commit through the latest onChange, so it builds on the latest filters.
   const latestOnChange = useRef(onChange);
   useEffect(() => {
     latestOnChange.current = onChange;
   }, [onChange]);
 
-  // The URL wins when it changes for another reason, like Clear all or Back.
+  // The URL wins when it changes for another reason, like Clear all or Back:
+  // a change still waiting to commit is dropped, or it would overwrite the
+  // restored range. Our own earlier commit landing keeps the newer move.
   useEffect(() => {
-    if (pendingCommit.current === null) {
-      setDraft({ min: committedMin, max: committedMax });
+    const sent = lastSent.current;
+    const ownCommit =
+      sent !== null && sent.min === committedMin && sent.max === committedMax;
+    if (pendingCommit.current !== null) {
+      if (ownCommit) return;
+      clearTimeout(pendingCommit.current);
+      pendingCommit.current = null;
     }
+    lastSent.current = null;
+    setDraft({ min: committedMin, max: committedMax });
   }, [committedMin, committedMax]);
 
   useEffect(
@@ -61,6 +72,7 @@ export function PriceRangeSlider({
     if (pendingCommit.current !== null) clearTimeout(pendingCommit.current);
     pendingCommit.current = setTimeout(() => {
       pendingCommit.current = null;
+      lastSent.current = next;
       latestOnChange.current(next);
     }, COMMIT_DELAY_MS);
   };

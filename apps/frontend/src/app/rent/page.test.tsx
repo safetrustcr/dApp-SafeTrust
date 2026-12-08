@@ -108,13 +108,13 @@ describe('public rent browsing', () => {
     expect(href('View Saved hotel')).toBe('/hotel/d2e5f8b8-394b-4012-b1d8-58a08701f200');
   });
 
-  it('books through the escrow flow for each stay type', () => {
+  it('books apartments through escrow and hotels through room selection', () => {
     render(<RentPage />);
     expect(href('Book Saved apartment')).toBe(
       '/apartment/8f8043b4-b9c2-4da6-9b4e-225ab7a020f3/escrow/create',
     );
     expect(href('Book Saved hotel')).toBe(
-      '/hotel/d2e5f8b8-394b-4012-b1d8-58a08701f200/escrow/create',
+      '/dashboard/hotel/details?hotelId=d2e5f8b8-394b-4012-b1d8-58a08701f200',
     );
   });
 

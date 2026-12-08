@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Search } from "lucide-react";
 import { Header } from "@/components/layouts/Header";
 import DestinationCarousel from "@/components/home/DestinationCarousel";
 import {
@@ -53,6 +54,34 @@ export default function HomePage() {
                     rental payments through escrow on Stellar.
                   </p>
                 </HomeMotionItem>
+                <HomeMotionItem>
+                  {/* A plain GET form: it works before (and without) JavaScript. */}
+                  <form
+                    role="search"
+                    action={routes.rent()}
+                    className="mx-auto flex max-w-xl flex-col gap-2 sm:flex-row"
+                  >
+                    <label htmlFor="home-location" className="sr-only">
+                      City or neighborhood
+                    </label>
+                    <div className="relative min-w-0 flex-1">
+                      <Search
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                      />
+                      <input
+                        id="home-location"
+                        name="location"
+                        type="search"
+                        placeholder="City or neighborhood"
+                        className="min-h-11 w-full rounded-md border border-border bg-background/90 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </div>
+                    <Button type="submit" className="min-h-11 shrink-0">
+                      Search stays
+                    </Button>
+                  </form>
+                </HomeMotionItem>
                 <HomeMotionItem className="flex flex-col justify-center gap-4 sm:flex-row">
                   <Button asChild size="lg" className="home-cta-glass">
                     <Link
@@ -65,7 +94,7 @@ export default function HomePage() {
                   <Button asChild size="lg" className="home-cta-orange">
                     <Link
                       className="motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-[0.98]"
-                      href={routes.login("/dashboard/apartments/new")}
+                      href="/dashboard/apartments/new"
                     >
                       List your property
                     </Link>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicRentalProperty } from "@safetrust/types";
 import DestinationCarousel, {
@@ -15,8 +15,9 @@ const listingsState: {
   };
 } = { current: { properties: [], loading: false, error: "" } };
 
+const refetch = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-listings", () => ({
-  useListings: () => ({ ...listingsState.current, refetch: vi.fn() }),
+  useListings: () => ({ ...listingsState.current, refetch }),
 }));
 
 vi.mock("next/image", () => ({
@@ -73,20 +74,40 @@ describe("destinationsFromListings", () => {
       { city: "San José", listings: 3, imageUrl: "https://img.example/a.jpg" },
     ]);
   });
+
+  it("skips blank images so a later listing can supply the photo", () => {
+    const destinations = destinationsFromListings([
+      listing("1", "Heredia", ["", "  "]),
+      listing("2", "Heredia", ["https://img.example/h.jpg"]),
+      listing("3", "Cartago", [""]),
+    ]);
+
+    expect(destinations).toEqual([
+      { city: "Heredia", listings: 2, imageUrl: "https://img.example/h.jpg" },
+      { city: "Cartago", listings: 1, imageUrl: undefined },
+    ]);
+  });
 });
 
 describe("DestinationCarousel", () => {
-  it.each([
-    [
-      "loading",
-      { properties: [listing("1", "San José")], loading: true, error: "" },
-    ],
-    ["failing", { properties: [], loading: false, error: "API down" }],
-    ["empty", { properties: [], loading: false, error: "" }],
-  ])("stays hidden while %s", (_state, value) => {
-    listingsState.current = value;
-    const { container } = render(<DestinationCarousel />);
-    expect(container.innerHTML).toBe("");
+  it("shows a loading state", () => {
+    listingsState.current = { properties: [], loading: true, error: "" };
+    render(<DestinationCarousel />);
+    expect(screen.getByRole("status", { name: "Loading destinations" })).toBeTruthy();
+  });
+
+  it("offers a retry when listings fail", () => {
+    listingsState.current = { properties: [], loading: false, error: "API down" };
+    render(<DestinationCarousel />);
+    expect(screen.getByRole("alert").textContent).toContain("couldn't load destinations");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("says so when nothing is listed", () => {
+    listingsState.current = { properties: [], loading: false, error: "" };
+    render(<DestinationCarousel />);
+    expect(screen.getByText(/No stays are listed yet/)).toBeTruthy();
   });
 
   it("shows the cities of the loaded listings", () => {

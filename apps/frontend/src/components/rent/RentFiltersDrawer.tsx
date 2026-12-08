@@ -39,9 +39,14 @@ export function RentFiltersDrawer({
             event.preventDefault();
             const content = event.currentTarget;
             if (content instanceof HTMLElement) {
-              content.querySelector<HTMLElement>("button, input")?.focus();
+              // A stay type with no results is a disabled checkbox: skip it.
+              const control = content.querySelector<HTMLElement>(
+                "button:not(:disabled), input:not(:disabled)",
+              );
+              (control ?? content).focus();
             }
           }}
+          tabIndex={-1}
           style={{ maxHeight: "85dvh" }}
           className="fixed inset-x-0 bottom-0 z-50 mt-24 flex max-h-screen flex-col rounded-t-2xl border border-border bg-background px-4 pt-3 outline-none sm:px-6"
         >

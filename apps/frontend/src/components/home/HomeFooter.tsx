@@ -9,7 +9,8 @@ const LEFT = [
 ];
 const RIGHT = [
   {
-    href: routes.login("/dashboard/apartments/new"),
+    // The middleware sends signed-out visitors through login and back here.
+    href: "/dashboard/apartments/new",
     label: "List your property",
   },
   { href: "https://github.com/safetrustcr", label: "GitHub", external: true },

@@ -20,8 +20,11 @@ vi.mock('next/link', () => ({
 vi.mock('@/components/ui/image', () => ({
   Image: () => <span />,
 }));
+const auth = vi.hoisted(() => ({
+  current: { user: null as { uid: string } | null, loading: false },
+}));
 vi.mock('@/components/auth/hooks/auth.hook', () => ({
-  useAuthUser: () => ({ user: null, loading: false }),
+  useAuthUser: () => auth.current,
 }));
 vi.mock('@/lib/session/use-session-view', () => ({
   useSessionView: () => ({
@@ -97,6 +100,7 @@ afterEach(() => {
   push.mockClear();
   replace.mockClear();
   search.current = '';
+  auth.current = { user: null, loading: false };
 });
 
 describe('suggestions page', () => {
@@ -125,6 +129,24 @@ describe('suggestions page', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Sabana suite' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Book Sabana suite' }).getAttribute('href')).toBe(
       '/login?next=%2Fapartment%2Fsecond-uuid%2Fescrow%2Fcreate',
+    );
+  });
+
+  it('keeps Book disabled until the session is known', () => {
+    auth.current = { user: null, loading: true };
+    search.current = 'selected=first-uuid';
+    render(<SuggestionsPage />);
+    const book = screen.getByRole('button', { name: 'Book Centro loft' });
+    expect((book as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('link', { name: 'Book Centro loft' })).toBeNull();
+  });
+
+  it('sends signed-in guests straight to booking', () => {
+    auth.current = { user: { uid: 'guest' }, loading: false };
+    search.current = 'selected=first-uuid';
+    render(<SuggestionsPage />);
+    expect(screen.getByRole('link', { name: 'Book Centro loft' }).getAttribute('href')).toBe(
+      '/apartment/first-uuid/escrow/create',
     );
   });
 });

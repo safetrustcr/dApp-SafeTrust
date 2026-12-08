@@ -14,6 +14,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useListings } from '@/hooks/use-listings';
 import { routes } from '@/lib/routes';
 
+const BOOK_CLASS =
+  'inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+
 const placeOf = (property: PublicRentalProperty) =>
   [property.address, property.city].filter(Boolean).join(', ') || 'Location not provided';
 
@@ -56,11 +59,13 @@ function SuggestionsView() {
   };
 
   const ready = !loading && !error;
-  const bookHref = selected
-    ? authLoading || user
-      ? routes.bookApartment(selected.id)
-      : routes.login(routes.bookApartment(selected.id))
-    : '';
+  // Until Firebase restores the session we can't tell where Book should go.
+  const bookHref =
+    selected && !authLoading
+      ? user
+        ? routes.bookApartment(selected.id)
+        : routes.login(routes.bookApartment(selected.id))
+      : null;
 
   return (
     <RentMotion>
@@ -207,15 +212,25 @@ function SuggestionsView() {
                       >
                         View listing
                       </Link>
-                      {selected.price !== null && (
-                        <Link
-                          href={bookHref}
-                          aria-label={`Book ${selected.name}`}
-                          className="inline-flex min-h-11 items-center justify-center rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                        >
-                          Book
-                        </Link>
-                      )}
+                      {selected.price !== null &&
+                        (bookHref ? (
+                          <Link
+                            href={bookHref}
+                            aria-label={`Book ${selected.name}`}
+                            className={BOOK_CLASS}
+                          >
+                            Book
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            aria-label={`Book ${selected.name}`}
+                            className={`${BOOK_CLASS} cursor-wait opacity-60`}
+                          >
+                            Book
+                          </button>
+                        ))}
                     </div>
                   </div>
                 </article>

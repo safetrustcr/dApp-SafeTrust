@@ -1,5 +1,6 @@
 import { Activity, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DashboardGlassCard as Card } from './ui/DashboardGlassCard';
 import { Badge } from '@/components/ui/badge';
 import { EscrowData } from './RoleEscrowDashboard';
 
@@ -14,7 +15,7 @@ const getActivityIcon = (status: string) => {
     case 'cancelled':
       return <XCircle className="h-4 w-4 text-red-500" />;
     case 'funded':
-      return <AlertCircle className="h-4 w-4 text-blue-500" />;
+      return <AlertCircle className="h-4 w-4 text-info" />;
     default:
       return <Clock className="h-4 w-4 text-yellow-500" />;
   }
@@ -67,13 +68,13 @@ export function RecentActivity({ escrows }: RecentActivityProps) {
     return (
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium dark:text-white">
+          <CardTitle className="flex items-center text-lg font-semibold">
             Recent Activity
           </CardTitle>
-          <Activity className="h-4 w-4 text-muted-foreground dark:text-gray-400" />
+          <Activity className="h-5 w-5 text-primary" aria-hidden="true" />
         </CardHeader>
         <CardContent>
-          <div className="text-sm text-muted-foreground dark:text-gray-400 text-center py-4">
+          <div className="text-sm text-muted-foreground text-center py-4">
             No recent activity
           </div>
         </CardContent>
@@ -84,10 +85,10 @@ export function RecentActivity({ escrows }: RecentActivityProps) {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardTitle className="text-sm font-medium dark:text-white">
+        <CardTitle className="flex items-center text-lg font-semibold">
           Recent Activity
         </CardTitle>
-        <Activity className="h-4 w-4 text-muted-foreground dark:text-gray-400" />
+        <Activity className="h-5 w-5 text-primary" aria-hidden="true" />
       </CardHeader>
       <CardContent className="space-y-4">
         {recentEscrows.map((escrow) => (
@@ -95,9 +96,9 @@ export function RecentActivity({ escrows }: RecentActivityProps) {
             <div className="mt-0.5">
               {getActivityIcon(escrow.status)}
             </div>
-            <div className="flex-1">
-              <div className="flex justify-between">
-                <p className="text-sm font-medium leading-none dark:text-white">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="min-w-0 break-words text-sm font-medium leading-snug">
                   {getActivityMessage(escrow)}
                 </p>
                 <Badge 
@@ -107,11 +108,11 @@ export function RecentActivity({ escrows }: RecentActivityProps) {
                   {escrow.status.replace(/_/g, ' ')}
                 </Badge>
               </div>
-              <p className="text-xs text-muted-foreground dark:text-gray-400 mt-1">
+              <p className="text-xs text-muted-foreground mt-1">
                 {new Date(escrow.updatedAt).toLocaleString()}
               </p>
               
-              <div className="mt-1 text-xs text-muted-foreground dark:text-gray-400">
+              <div className="mt-1 text-xs text-muted-foreground">
                 {escrow.metadata?.hotelName && (
                   <span className="block truncate">
                     {escrow.metadata.hotelName}

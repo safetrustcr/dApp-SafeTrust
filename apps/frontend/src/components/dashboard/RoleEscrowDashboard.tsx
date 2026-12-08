@@ -1,12 +1,50 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  Bell,
+  ChevronRight,
+  ClipboardList,
+  CreditCard,
+  ListChecks,
+  RefreshCw,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { DashboardGlassCard } from "./ui/DashboardGlassCard";
+import { DashboardPageSkeleton } from "./ui/DashboardPageSkeleton";
 import { DashboardHeader, type EscrowDashboardStats } from "./DashboardHeader";
 import { EscrowsByStatus } from "./EscrowsByStatus";
 import { RecentActivity } from "./RecentActivity";
 import { QuickActions } from "./QuickActions";
 import { EscrowTable } from "./EscrowTable";
-import { AnalyticsDashboard } from "./analytics";
+
+// Chart libraries load in their own chunk, only once analytics is opened.
+const AnalyticsDashboard = dynamic(
+  () => import("./analytics").then((module) => module.AnalyticsDashboard),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        className="dashboard-glass-card space-y-4 p-6"
+        role="status"
+        aria-label="Loading analytics"
+      >
+        <div className="h-8 w-48 rounded-lg bg-muted motion-safe:animate-pulse" />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((index) => (
+            <div key={index} className="h-28 rounded-xl bg-muted motion-safe:animate-pulse" />
+          ))}
+        </div>
+        <div className="h-64 rounded-xl bg-muted motion-safe:animate-pulse" />
+      </div>
+    ),
+  },
+);
 
 type EscrowStatus =
   | "pending"
@@ -27,6 +65,8 @@ export interface EscrowData {
   };
   metadata?: {
     bookingId: string;
+    /** The apartment the escrow belongs to; its detail page is keyed by both ids. */
+    apartmentId?: string;
     hotelName: string;
     checkInDate: string;
     checkOutDate: string;
@@ -55,6 +95,8 @@ const sortNotificationsByTimestamp = (notifications: NotificationData[]) =>
     (a, b) =>
       new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
   );
+
+export const NOTIFICATIONS_PATH = "/dashboard/notifications";
 
 const EMPTY_NOTIFICATIONS: NotificationData[] = [];
 
@@ -88,7 +130,6 @@ interface RoleEscrowDashboardProps {
 export function RoleEscrowDashboard({
   userRole,
   escrows = [],
-  totalEscrows,
   notifications: initialNotifications = EMPTY_NOTIFICATIONS,
   isLoading = false,
   error = null,
@@ -104,33 +145,28 @@ export function RoleEscrowDashboard({
   const [showAnalytics, setShowAnalytics] = useState(false);
 
   if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary dark:border-white"></div>
-      </div>
-    );
+    return <DashboardPageSkeleton variant="overview" label="Loading escrow dashboard" />;
   }
 
   if (error) {
     return (
-      <div className="text-center py-10">
-        <div className="text-red-500 mb-4">{error}</div>
+      <DashboardGlassCard role="alert" className="mx-auto max-w-xl p-8 text-center">
+        <AlertTriangle className="mx-auto h-8 w-8 text-destructive" aria-hidden="true" />
+        <h1 className="mt-3 text-lg font-semibold">We couldn&apos;t load your escrows</h1>
+        <p className="mt-1 break-words text-sm text-muted-foreground">{error}</p>
         {onRefresh && (
-          <button
-            onClick={onRefresh}
-            className="px-4 py-2 bg-primary text-white rounded hover:bg-primary/90 transition-colors"
-          >
-            Retry
-          </button>
+          <Button onClick={onRefresh} className="mt-5 gap-2">
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Try again
+          </Button>
         )}
-      </div>
+      </DashboardGlassCard>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 transition-colors duration-200">
-      <div className="max-w-8xl mx-auto px-2 sm:px-4 lg:px-8 py-4 sm:py-6">
-        {/* Header Section */}
+    <div className="min-w-0 text-foreground transition-colors duration-200">
+      <div className="mx-auto max-w-screen-2xl py-2 sm:py-4">
         <div className="mb-6 sm:mb-8">
           <DashboardHeader
             userRole={userRole}
@@ -140,252 +176,136 @@ export function RoleEscrowDashboard({
             stats={dashboardStats}
             isLoadingStats={isLoadingStats}
             statsError={statsError}
+            onRetryStats={onRefresh}
           />
         </div>
 
-
-        {/* Analytics Panel (toggled from the header) */}
         {showAnalytics && (
           <div className="mb-6">
             <AnalyticsDashboard />
           </div>
         )}
 
-        {/* Main Content Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-          {/* Left Column - Status Overview */}
-          <div className="lg:col-span-2 space-y-6">
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden border border-gray-100 dark:border-gray-700">
-              <div className="p-4 border-b border-gray-100 dark:border-gray-700">
-                <h2 className="text-lg font-semibold flex items-center">
-                  <svg
-                    className="w-5 h-5 mr-2 text-blue-600 dark:text-blue-400"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
-                    />
-                  </svg>
-                  Escrow Status Overview
-                </h2>
-              </div>
+        <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <div className="min-w-0 space-y-6 lg:col-span-2">
+            <DashboardGlassCard className="overflow-hidden">
+              <SectionTitle icon={ClipboardList} title="Escrow Status Overview" />
               <div className="p-4">
                 <EscrowsByStatus escrows={escrows} userRole={userRole} />
               </div>
-            </div>
+            </DashboardGlassCard>
 
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden border border-gray-100 dark:border-gray-700">
-              <div className="p-4 border-b border-gray-100 dark:border-gray-700">
-                <h2 className="text-lg font-semibold flex items-center">
-                  <svg
-                    className="w-5 h-5 mr-2 text-green-600 dark:text-green-400"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                    />
-                  </svg>
-                  Recent Activity
-                </h2>
-              </div>
-              <div className="p-4">
-                <RecentActivity escrows={escrows} />
-              </div>
-            </div>
+            <RecentActivity escrows={escrows} />
           </div>
 
-          {/* Right Column - Quick Actions */}
-          <div className="space-y-6">
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden border border-gray-100 dark:border-gray-700">
-              <div className="p-4 border-b border-gray-100 dark:border-gray-700">
-                <h2 className="text-lg font-semibold flex items-center">
-                  <svg
-                    className="w-5 h-5 mr-2 text-purple-600 dark:text-purple-400"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M13 10V3L4 14h7v7l9-11h-7z"
-                    />
-                  </svg>
-                  Quick Actions
-                </h2>
-              </div>
-              <div className="p-4">
-                <QuickActions userRole={userRole} />
-              </div>
-            </div>
+          <div className="min-w-0 space-y-6">
+            <QuickActions userRole={userRole} />
 
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden border border-gray-100 dark:border-gray-700">
-              <div className="p-4 border-b border-gray-100 dark:border-gray-700">
-                <h2 className="text-lg font-semibold flex items-center">
-                  <svg
-                    className="w-5 h-5 mr-2 text-amber-600 dark:text-amber-400"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-                    />
-                  </svg>
-                  Notifications
-                  {notifications.length > 0 && (
-                    <span className="ml-2 px-2 py-0.5 text-xs font-medium bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300 rounded-full">
-                      {notifications.length}
-                    </span>
-                  )}
-                </h2>
-              </div>
+            <DashboardGlassCard className="overflow-hidden">
+              <SectionTitle
+                icon={Bell}
+                title="Notifications"
+                badge={notifications.length > 0 ? notifications.length : undefined}
+              />
               <div className="p-4">
                 {notifications.length > 0 ? (
                   <div className="space-y-3">
-                    {notifications.slice(0, 3).map((notification) => (
-                      <div
-                        key={notification.id}
-                        className="p-3 bg-gray-50 dark:bg-gray-700 rounded-lg"
-                      >
-                        <div className="flex items-start">
-                          <div className="flex-shrink-0 mt-0.5">
-                            {notification.type === "payment" ? (
-                              <svg
-                                className="h-5 w-5 text-blue-500"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={2}
-                                  d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"
-                                />
-                              </svg>
-                            ) : notification.type === "milestone" ? (
-                              <svg
-                                className="h-5 w-5 text-green-500"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={2}
-                                  d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
-                                />
-                              </svg>
-                            ) : (
-                              <svg
-                                className="h-5 w-5 text-amber-500"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={2}
-                                  d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-                                />
-                              </svg>
-                            )}
-                          </div>
-                          <div className="ml-3 flex-1">
-                            <p className="text-sm font-medium text-gray-900 dark:text-white">
+                    {notifications.slice(0, 3).map((notification) => {
+                      const Icon =
+                        notification.type === "payment"
+                          ? CreditCard
+                          : notification.type === "milestone"
+                            ? ListChecks
+                            : AlertTriangle;
+                      return (
+                        <Link
+                          key={notification.id}
+                          href={NOTIFICATIONS_PATH}
+                          className="flex items-start gap-3 rounded-lg bg-muted p-3 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Icon
+                            aria-hidden="true"
+                            className={`mt-0.5 h-5 w-5 shrink-0 ${
+                              notification.type === "payment"
+                                ? "text-primary"
+                                : notification.type === "milestone"
+                                  ? "text-green-600 dark:text-green-400"
+                                  : "text-amber-600 dark:text-amber-400"
+                            }`}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block break-words text-sm font-medium text-foreground">
                               {notification.message}
-                            </p>
-                            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                            </span>
+                            <span className="mt-1 block text-xs text-muted-foreground">
                               {formatNotificationTimestamp(notification.timestamp)}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                    {notifications.length > 3 && (
-                      <div className="text-center">
-                        <button className="text-sm font-medium text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300">
-                          View all notifications
-                        </button>
-                      </div>
-                    )}
+                            </span>
+                          </span>
+                        </Link>
+                      );
+                    })}
+                    <div className="text-center">
+                      <Link
+                        href={NOTIFICATIONS_PATH}
+                        className="text-sm font-medium text-primary hover:text-primary/80"
+                      >
+                        View all notifications
+                      </Link>
+                    </div>
                   </div>
                 ) : (
-                  <div className="text-center py-4">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">
-                      No new notifications
-                    </p>
-                  </div>
+                  <p className="py-4 text-center text-sm text-muted-foreground">
+                    No new notifications
+                  </p>
                 )}
               </div>
-            </div>
+            </DashboardGlassCard>
           </div>
         </div>
 
-        {/* Transactions Table */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm overflow-hidden border border-gray-100 dark:border-gray-700">
-          <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center">
-            <h2 className="text-lg font-semibold flex items-center">
-              <svg
-                className="w-5 h-5 mr-2 text-indigo-600 dark:text-indigo-400"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"
-                />
-              </svg>
+        <DashboardGlassCard className="overflow-hidden">
+          <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="flex items-center text-lg font-semibold">
+              <Wallet className="mr-2 h-5 w-5 text-primary" aria-hidden="true" />
               Recent Transactions
             </h2>
-            <button className="text-sm font-medium text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300 flex items-center">
+            <Link
+              href="/dashboard/escrow"
+              className="flex items-center gap-1 text-sm font-medium text-primary transition-colors hover:text-primary/80"
+            >
               View All
-              <svg
-                className="w-4 h-4 ml-1"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 5l7 7-7 7"
-                />
-              </svg>
-            </button>
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
           </div>
-          <div className="overflow-x-auto">
-            <EscrowTable escrows={escrows} userRole={userRole} />
+          <div className="p-4">
+            <EscrowTable escrows={escrows} />
           </div>
-        </div>
+        </DashboardGlassCard>
       </div>
+    </div>
+  );
+}
+
+function SectionTitle({
+  icon: Icon,
+  title,
+  badge,
+}: {
+  icon: LucideIcon;
+  title: string;
+  badge?: number;
+}) {
+  return (
+    <div className="border-b border-border p-4">
+      <h2 className="flex items-center text-lg font-semibold">
+        <Icon className="mr-2 h-5 w-5 text-primary" aria-hidden="true" />
+        {title}
+        {badge !== undefined && (
+          <span className="ml-2 rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+            {badge}
+          </span>
+        )}
+      </h2>
     </div>
   );
 }

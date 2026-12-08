@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { PublicRentalProperty } from "@safetrust/types";
 import { Image } from "@/components/ui/image";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useListings } from "@/hooks/use-listings";
 import { routes } from "@/lib/routes";
 
@@ -30,7 +31,8 @@ export function destinationsFromListings(
     if (!city) continue;
     const current = byCity.get(city) ?? { city, listings: 0 };
     current.listings += 1;
-    current.imageUrl ??= property.images[0];
+    // A blank stored image is no photo: a later listing may still fill it.
+    current.imageUrl ||= property.images.find((image) => image.trim() !== "");
     byCity.set(city, current);
   }
 
@@ -40,14 +42,61 @@ export function destinationsFromListings(
   );
 }
 
+const HEADING_ID = "home-destinations";
+
 /**
  * A horizontally scrollable strip of the cities that currently have listings,
  * each linking into /rent filtered by that city. Listings come from apps/api
- * (/api/listings); while they load, or if they fail, the strip stays hidden.
+ * (/api/listings), with loading, empty and error states of their own.
  */
 export default function DestinationCarousel() {
-  const { properties, loading, error } = useListings({ limit: LISTING_SAMPLE });
-  return loading || error ? null : <DestinationStrip properties={properties} />;
+  const { properties, loading, error, refetch } = useListings({
+    limit: LISTING_SAMPLE,
+  });
+  const destinations = destinationsFromListings(properties);
+
+  return (
+    <section aria-labelledby={HEADING_ID} className="mx-auto max-w-5xl">
+      <h2
+        id={HEADING_ID}
+        className="home-ink mb-6 text-center text-3xl font-bold"
+      >
+        Popular destinations
+      </h2>
+      {loading ? (
+        <div
+          role="status"
+          aria-label="Loading destinations"
+          className="flex gap-4 overflow-hidden px-2 pb-4 pt-3"
+        >
+          {[0, 1, 2, 3].map((index) => (
+            <Skeleton key={index} className="h-40 w-56 shrink-0 rounded-2xl" />
+          ))}
+        </div>
+      ) : error ? (
+        <div
+          role="alert"
+          className="home-glass mx-auto max-w-md rounded-2xl p-6 text-center"
+        >
+          <p className="home-ink">We couldn&apos;t load destinations.</p>
+          <button
+            type="button"
+            onClick={refetch}
+            className="mt-3 font-semibold text-orange-700 underline underline-offset-4 dark:text-orange-300"
+          >
+            Try again
+          </button>
+        </div>
+      ) : destinations.length === 0 ? (
+        <p className="home-glass mx-auto max-w-md rounded-2xl p-6 text-center text-muted-foreground">
+          No stays are listed yet. New destinations appear here as hosts list
+          them.
+        </p>
+      ) : (
+        <DestinationList destinations={destinations} />
+      )}
+    </section>
+  );
 }
 
 /** The strip itself, for already-loaded listings. */
@@ -57,47 +106,45 @@ export function DestinationStrip({
   properties: PublicRentalProperty[];
 }) {
   const destinations = destinationsFromListings(properties);
+  return destinations.length ? (
+    <DestinationList destinations={destinations} />
+  ) : null;
+}
 
-  if (destinations.length === 0) return null;
-
+function DestinationList({ destinations }: { destinations: Destination[] }) {
   return (
-    <div className="mx-auto max-w-5xl">
-      <h2 className="home-ink mb-6 text-center text-3xl font-bold">
-        Popular destinations
-      </h2>
-      <ul
-        className="flex snap-x snap-mandatory scroll-px-2 gap-4 overflow-x-auto px-2 pb-4 pt-3"
-        aria-label="Destinations with listings"
-      >
-        {destinations.map(({ city, listings, imageUrl }) => (
-          <li key={city} className="w-56 shrink-0 snap-start">
-            <Link
-              href={routes.rent(new URLSearchParams({ location: city }))}
-              className="home-destination focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <span className="home-destination-photo bg-muted">
-                {imageUrl && (
-                  <Image
-                    src={imageUrl}
-                    alt=""
-                    fill
-                    sizes="224px"
-                    className="object-cover"
-                  />
-                )}
-                <span className="home-destination-frost block">
-                  <span className="home-ink block text-lg font-semibold">
-                    {city}
-                  </span>
-                  <span className="home-ink mt-0.5 block text-sm">
-                    {listings} {listings === 1 ? "stay" : "stays"}
-                  </span>
+    <ul
+      className="flex snap-x snap-mandatory scroll-px-2 gap-4 overflow-x-auto px-2 pb-4 pt-3"
+      aria-label="Destinations with listings"
+    >
+      {destinations.map(({ city, listings, imageUrl }) => (
+        <li key={city} className="w-56 shrink-0 snap-start">
+          <Link
+            href={routes.rent(new URLSearchParams({ location: city }))}
+            className="home-destination focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <span className="home-destination-photo bg-muted">
+              {imageUrl && (
+                <Image
+                  src={imageUrl}
+                  alt=""
+                  fill
+                  sizes="224px"
+                  className="object-cover"
+                />
+              )}
+              <span className="home-destination-frost block">
+                <span className="home-ink block text-lg font-semibold">
+                  {city}
+                </span>
+                <span className="home-ink mt-0.5 block text-sm">
+                  {listings} {listings === 1 ? "stay" : "stays"}
                 </span>
               </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

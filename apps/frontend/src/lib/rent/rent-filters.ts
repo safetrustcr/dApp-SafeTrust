@@ -1,10 +1,11 @@
 import type { HotelListing } from "@/@types/hotel";
+import { PROVINCES } from "./property-listing";
 
 /**
  * /rent filters, kept in the URL so links (home page, header search, Back)
  * restore them. Parameter names stay compatible with earlier links:
  * kind (now also a comma list), location, minPrice, maxPrice; plus
- * locations and sort.
+ * locations (one parameter per location) and sort.
  */
 export type StayKind = "apartment" | "hotel";
 export type SortOption = "relevance" | "price-low" | "price-high";
@@ -41,6 +42,21 @@ export const RENT_FILTER_KEYS = [
   "sort",
 ] as const;
 
+const isProvince = (value: string) => PROVINCES.includes(value);
+
+/**
+ * One `locations` parameter per location, so a city like "San Francisco, CA"
+ * survives. Earlier links joined provinces with commas; a value is split only
+ * when every part is a province, since province names have no commas.
+ */
+function readLocations(params: URLSearchParams): string[] {
+  const locations = params.getAll("locations").flatMap((value) => {
+    const parts = value.split(",").map((part) => part.trim());
+    return parts.length > 1 && parts.every(isProvince) ? parts : [value.trim()];
+  });
+  return [...new Set(locations.filter(Boolean))];
+}
+
 const readPrice = (value: string | null): number | undefined => {
   if (value === null || value.trim() === "") return undefined;
   const price = Number(value);
@@ -54,10 +70,7 @@ export function parseRentFilters(params: URLSearchParams): RentFilters {
     // One value from earlier links, or a comma list from the checkboxes.
     kinds: STAY_KINDS.filter((kind) => kinds.includes(kind)),
     location: params.get("location")?.trim() ?? "",
-    locations: (params.get("locations") ?? "")
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean),
+    locations: readLocations(params),
     minPrice: readPrice(params.get("minPrice")),
     maxPrice: readPrice(params.get("maxPrice")),
     sort: SORT_OPTIONS.includes(sort as SortOption)
@@ -77,9 +90,7 @@ export function rentFiltersToQuery(
   const kinds = STAY_KINDS.filter((kind) => filters.kinds.includes(kind));
   if (kinds.length) query.set("kind", kinds.join(","));
   if (filters.location) query.set("location", filters.location);
-  if (filters.locations.length) {
-    query.set("locations", filters.locations.join(","));
-  }
+  for (const location of filters.locations) query.append("locations", location);
   if (filters.minPrice !== undefined) {
     query.set("minPrice", String(filters.minPrice));
   }
@@ -123,7 +134,9 @@ function matches(
   if (
     ignore !== "location" &&
     filters.location &&
-    !normalize(`${listing.address} ${listing.location}`).includes(
+    !normalize(
+      `${listing.address} ${listing.city ?? ""} ${listing.location}`,
+    ).includes(
       normalize(filters.location),
     )
   ) {
