@@ -1,5 +1,6 @@
 import { DollarSign, Clock, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DashboardGlassCard as Card } from './ui/DashboardGlassCard';
 import { EscrowData } from './RoleEscrowDashboard';
 
 interface EscrowsByStatusProps {
@@ -31,7 +32,7 @@ export function EscrowsByStatus({ escrows, userRole }: EscrowsByStatusProps) {
           title: 'Active Bookings',
           value: stats.pending + stats.funded,
           icon: Clock,
-          color: 'text-blue-500',
+          color: 'text-info',
           description: 'Your active reservations',
         },
         { 
@@ -57,7 +58,7 @@ export function EscrowsByStatus({ escrows, userRole }: EscrowsByStatusProps) {
           title: 'Active Stays',
           value: stats.funded,
           icon: AlertCircle,
-          color: 'text-blue-500',
+          color: 'text-info',
           description: 'Guests currently staying',
         },
       ];
@@ -69,7 +70,7 @@ export function EscrowsByStatus({ escrows, userRole }: EscrowsByStatusProps) {
         title: 'Active Escrows',
         value: stats.pending + stats.funded,
         icon: AlertCircle,
-        color: 'text-blue-500',
+        color: 'text-info',
         description: 'Active in the system',
       },
       { 
@@ -93,14 +94,14 @@ export function EscrowsByStatus({ escrows, userRole }: EscrowsByStatusProps) {
     <div className="space-y-4">
       <Card>
         <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <CardTitle className="text-sm font-medium dark:text-white">
+          <CardTitle className="text-sm font-medium">
             Total Escrow Value
           </CardTitle>
-          <DollarSign className="h-4 w-4 text-muted-foreground" />
+          <DollarSign className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold dark:text-white">
-            ${getTotalAmount().toLocaleString()}
+          <div className="text-2xl font-bold">
+            ${getTotalAmount().toLocaleString('en-US')}
           </div>
           <p className="text-xs text-muted-foreground">
             {stats.total} total {stats.total === 1 ? 'escrow' : 'escrows'}
@@ -110,15 +111,15 @@ export function EscrowsByStatus({ escrows, userRole }: EscrowsByStatusProps) {
 
       <div className="grid gap-4">
         {getStatusStats().map((stat, i) => (
-          <Card key={i}>
+          <Card key={stat.title} revealDelay={i * 0.04}>
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium dark:text-white">
+              <CardTitle className="text-sm font-medium">
                 {stat.title}
               </CardTitle>
-              <stat.icon className={`h-4 w-4 ${stat.color}`} />
+              <stat.icon className={`h-4 w-4 ${stat.color}`} aria-hidden="true" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold dark:text-white">{stat.value}</div>
+              <div className="text-2xl font-bold">{stat.value}</div>
               <p className="text-xs text-muted-foreground">{stat.description}</p>
             </CardContent>
           </Card>

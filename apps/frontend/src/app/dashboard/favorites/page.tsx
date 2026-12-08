@@ -16,7 +16,7 @@ export default function FavoritesPage() {
       <p className="text-sm text-muted-foreground">
         Heart any apartment in{" "}
         <Link
-          href="/dashboard/guest/suggestions"
+          href="/suggestions"
           className="text-orange-500 hover:underline"
         >
           Browse apartments

@@ -251,6 +251,7 @@ export function RoleEscrowDashboardPage() {
     asset: { code: "USDC" },
     metadata: {
       bookingId: e.engagement_id ?? "",
+      apartmentId: e.apartment?.id ?? undefined,
       hotelName: e.apartment?.name ?? "Unknown Property",
       checkInDate: "",
       checkOutDate: "",

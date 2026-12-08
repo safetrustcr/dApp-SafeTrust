@@ -7,6 +7,7 @@ describe('routes', () => {
       '/apartment/apartment-uuid',
     );
     expect(routes.bookHotel('hotel-uuid')).toBe('/hotel/hotel-uuid/escrow/create');
+    expect(routes.hotelDetails('hotel-uuid')).toBe('/dashboard/hotel/details?hotelId=hotel-uuid');
   });
 
   it('serializes query parameters only when present', () => {
@@ -15,7 +16,7 @@ describe('routes', () => {
       '/rent?location=San+Jos%C3%A9',
     );
     expect(routes.suggestions(new URLSearchParams({ selected: 'listing-uuid' }))).toBe(
-      '/dashboard/guest/suggestions?selected=listing-uuid',
+      '/suggestions?selected=listing-uuid',
     );
   });
 

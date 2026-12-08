@@ -15,7 +15,7 @@ organizational only and do not change the public URL.
 | `/hotels/[id]` | keep `/hotel/[id]` as canonical; redirect source path | Public hotel detail query. |
 | `/hotels/[id]/book` | migrate presentation into `/dashboard/hotel/booking/[bookingId]/escrow` | Authenticated guest; validated reservation before escrow. |
 | `/room` | defer | No canonical live room-search route until its hotel query contract is confirmed. |
-| `/guest/suggestions` | keep `/dashboard/guest/suggestions` | Guest role gate; live recommendations only. |
+| `/guest/suggestions` | migrate to public `/suggestions`; `/dashboard/guest/suggestions` redirects there | Public listing data; booking requires sign-in. |
 | `/guest/profile` | keep `/dashboard/profile` | Authenticated user; Firebase-backed profile. |
 | `/login`, `/register`, `/forgot-password`, `/reset-password`, `/verify-email` | keep equivalent current auth routes | Firebase/Pollar implementation wins; source presentation may be adapted. |
 | `/dashboard` | keep `/dashboard` | Authenticated role-aware dashboard. |
