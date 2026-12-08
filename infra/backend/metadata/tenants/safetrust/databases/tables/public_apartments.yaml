@@ -5,6 +5,15 @@ object_relationships:
   - name: owner
     using:
       foreign_key_constraint_on: owner_id
+  # Name-only owner for guest and public listings (public.users stays private).
+  - name: owner_profile
+    using:
+      manual_configuration:
+        remote_table:
+          name: host_profiles
+          schema: public
+        column_mapping:
+          owner_id: id
 array_relationships:
   - name: bid_requests
     using:
@@ -31,6 +40,9 @@ select_permissions:
         - image_urls
         - created_at
         - updated_at
+        # Always null for this role (see filter); listed so client queries can
+        # filter on deleted_at like the host role does.
+        - deleted_at
       filter:
         _and:
           - deleted_at:
@@ -59,6 +71,8 @@ select_permissions:
       filter:
         owner_id:
           _eq: X-Hasura-User-Id
+      # GET_APARTMENTS counts the host's own listings.
+      allow_aggregations: true
   - role: mcp_reader
     permission:
       columns:
@@ -92,6 +106,8 @@ select_permissions:
         - available_until
         - image_urls
         - created_at
+        # Always null for this role (see filter); the public feed filters on it.
+        - deleted_at
       filter:
         _and:
           - deleted_at:

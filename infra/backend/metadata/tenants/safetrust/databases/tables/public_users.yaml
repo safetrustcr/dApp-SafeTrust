@@ -9,6 +9,15 @@ array_relationships:
         table:
           name: user_wallets
           schema: public
+  # Used by the admin users endpoints in apps/api (admin secret). Rows stay
+  # limited by public_user_roles.yaml permissions for other roles.
+  - name: user_roles
+    using:
+      foreign_key_constraint_on:
+        column: user_id
+        table:
+          name: user_roles
+          schema: public
 select_permissions:
   - role: guest
     permission:
