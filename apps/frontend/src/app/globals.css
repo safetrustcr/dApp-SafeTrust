@@ -1,4 +1,5 @@
 @import "../styles/scroball.css";
+@import "../components/home/home-glass.css";
 
 @tailwind base;
 @tailwind components;
@@ -27,6 +28,7 @@
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
     --ring: 201 90% 35%;
+    --action-border: 215 20% 56%; /* home glass CTA outline: 3.5:1 on white */
     --radius: 0.75rem;
     --chart-1: 24.6 95% 53.1%;
     --chart-2: 221.2 83.2% 53.3%;
@@ -57,6 +59,7 @@
     --border: 217.2 32.6% 17.5%;
     --input: 217.2 32.6% 17.5%;
     --ring: 199 95% 74%;
+    --action-border: 24.6 95% 53.1%;
     --chart-1: 24.6 95% 53.1%;
     --chart-2: 221.2 83.2% 53.3%;
     --chart-3: 142.1 76.2% 36.3%;
