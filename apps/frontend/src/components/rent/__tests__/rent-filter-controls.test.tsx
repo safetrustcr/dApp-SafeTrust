@@ -24,18 +24,20 @@ afterEach(() => {
 
 const bounds = { min: 0, max: 200, step: 1 };
 
-function slider(props: { min: number; max: number }, onChange = vi.fn()) {
-  const element = (range: { min: number; max: number }) => (
+type SliderProps = { min: number; max: number; bounds?: typeof bounds };
+
+function slider(props: SliderProps, onChange = vi.fn()) {
+  const element = ({ bounds: rangeBounds = bounds, ...range }: SliderProps) => (
     <PriceRangeSlider
       {...range}
-      bounds={bounds}
+      bounds={rangeBounds}
       prices={[]}
       unit="per night"
       onChange={onChange}
     />
   );
   const view = render(element(props));
-  return { onChange, rerender: (range: { min: number; max: number }) => view.rerender(element(range)) };
+  return { onChange, rerender: (range: SliderProps) => view.rerender(element(range)) };
 }
 
 const moveMax = (value: number) =>
@@ -44,6 +46,25 @@ const moveMax = (value: number) =>
   });
 
 describe("PriceRangeSlider", () => {
+  it("keeps a pending move when Load more widens the price bounds", () => {
+    vi.useFakeTimers();
+    const { onChange, rerender } = slider({ min: 0, max: 200 });
+    fireEvent.change(screen.getByLabelText("Minimum price"), { target: { value: "50" } });
+    // More listings arrive: the open maximum follows the new top price.
+    rerender({ min: 0, max: 400, bounds: { ...bounds, max: 400 } });
+    act(() => vi.advanceTimersByTime(200));
+    expect(onChange).toHaveBeenCalledWith({ min: 50, max: 400 });
+  });
+
+  it("keeps a limited pending maximum when the bounds widen", () => {
+    vi.useFakeTimers();
+    const { onChange, rerender } = slider({ min: 0, max: 200 });
+    moveMax(120);
+    rerender({ min: 0, max: 400, bounds: { ...bounds, max: 400 } });
+    act(() => vi.advanceTimersByTime(200));
+    expect(onChange).toHaveBeenCalledWith({ min: 0, max: 120 });
+  });
+
   it("commits a settled move", () => {
     vi.useFakeTimers();
     const { onChange } = slider({ min: 0, max: 100 });

@@ -25,4 +25,22 @@ describe('routes', () => {
     expect(safeNextPath('//example.com')).toBe('/dashboard');
     expect(safeNextPath(undefined)).toBe('/dashboard');
   });
+
+  it.each([
+    ['tab', '/\t/evil.example'],
+    ['newline', '/\n/evil.example'],
+    ['carriage return', '/\r/evil.example'],
+    ['backslash', '/\\evil.example'],
+    ['absolute URL', 'https://evil.example/'],
+    ['scheme-relative', '//evil.example'],
+  ])('refuses a %s that would leave the site', (_case, next) => {
+    expect(safeNextPath(next)).toBe('/dashboard');
+  });
+
+  it('keeps local booking paths, with their query and hash', () => {
+    expect(safeNextPath('/apartment/a-uuid/escrow/create?kind=x#pay')).toBe(
+      '/apartment/a-uuid/escrow/create?kind=x#pay',
+    );
+    expect(safeNextPath('/suggestions?selected=b')).toBe('/suggestions?selected=b');
+  });
 });

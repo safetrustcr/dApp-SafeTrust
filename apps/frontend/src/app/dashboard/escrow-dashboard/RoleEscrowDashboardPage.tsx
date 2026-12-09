@@ -1,21 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@apollo/client";
 import { RoleEscrowDashboard } from "@/components/dashboard/RoleEscrowDashboard";
-import type {
-  EscrowData,
-  NotificationData,
-} from "@/components/dashboard/RoleEscrowDashboard";
-import { buildEscrowNotifications, type EscrowTransactionEvent } from "@/lib/escrow-notifications";
-import { useSessionView } from "@/lib/session/use-session-view";
+import type { EscrowData } from "@/components/dashboard/RoleEscrowDashboard";
+import {
+  NOTIFICATION_ESCROW_VARIABLES,
+  useEscrowNotifications,
+} from "@/hooks/use-escrow-notifications";
 import { useGlobalAuthenticationStore } from "@/core/store/data";
 import { getUserRole } from "@/utils/role-utils";
 import { mapDbStatusToDashboardStatus } from "@/utils/escrow-utils";
 import {
   GET_ESCROWS,
   GET_ESCROW_DASHBOARD_STATS,
-  GET_ESCROW_NOTIFICATIONS,
 } from "@/graphql/queries/escrow-queries";
 
 const DASHBOARD_ESCROW_LIMIT = 50;
@@ -192,16 +190,8 @@ const mapEscrows = (
   });
 };
 
-const NOTIFICATION_EVENT_LIMIT = 50;
-
-type EscrowNotificationsQuery = {
-  escrow_transactions?: EscrowTransactionEvent[];
-  user_wallets?: Array<{ wallet_address: string }>;
-};
-
 export function RoleEscrowDashboardPage() {
   const [userRole, setUserRole] = useState<"guest" | "hotel" | "admin">("guest");
-  const { roles } = useSessionView();
 
   useEffect(() => {
     const role = getUserRole();
@@ -214,7 +204,7 @@ export function RoleEscrowDashboardPage() {
     error: escrowsError,
     refetch: refetchEscrows,
   } = useQuery(GET_ESCROWS, {
-    variables: { limit: 100, offset: 0 },
+    variables: NOTIFICATION_ESCROW_VARIABLES,
   });
 
   const {
@@ -227,19 +217,14 @@ export function RoleEscrowDashboardPage() {
     pollInterval: 15000,
   });
 
-  const {
-    data: notificationsData,
-    refetch: refetchNotifications,
-  } = useQuery<EscrowNotificationsQuery>(GET_ESCROW_NOTIFICATIONS, {
-    variables: { limit: NOTIFICATION_EVENT_LIMIT },
-    pollInterval: 15000,
-  });
+  // Shared with /dashboard/notifications, where the dashboard's links lead.
+  const { notifications, refetch: refetchNotifications } = useEscrowNotifications();
 
   const handleRefresh = useCallback(async () => {
     await Promise.all([
       refetchEscrows().catch(() => {}),
       refetchStats().catch(() => {}),
-      refetchNotifications().catch(() => {}),
+      refetchNotifications(),
     ]);
   }, [refetchEscrows, refetchStats, refetchNotifications]);
 
@@ -268,23 +253,8 @@ export function RoleEscrowDashboardPage() {
   //   statistics. This is required because public.escrows only tracks security deposits, while
   //   trustless_work_escrows contains the authoritative full value and status breakdown.
   // Both sources are required and distinct; counts/totals differ because GET_ESCROWS is user-scoped.
-  // Notifications are real: lifecycle rows from escrow_transactions plus what
-  // the user must do next on each escrow, from its status and their wallets.
-  const isAdmin = roles.includes("admin");
-  const notifications = useMemo(
-    () =>
-      buildEscrowNotifications(
-        escrowsData?.escrows ?? [],
-        notificationsData?.escrow_transactions ?? [],
-        {
-          walletAddresses: new Set(
-            (notificationsData?.user_wallets ?? []).map((w) => w.wallet_address),
-          ),
-          isAdmin,
-        },
-      ),
-    [escrowsData, notificationsData, isAdmin],
-  );
+  // Notifications come from useEscrowNotifications (escrow_transactions plus
+  // what the user must do next on each escrow).
 
   const dashboardStats = statsData ? {
     total: statsData.total?.aggregate?.count ?? 0,

@@ -36,6 +36,8 @@ export function PriceRangeSlider({
     max: committedMax,
   });
   const pendingCommit = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The range the pending commit will send; read when the timer fires.
+  const pendingValue = useRef<{ min: number; max: number } | null>(null);
   // The last range this slider sent, to tell its own URL updates from others.
   const lastSent = useRef<{ min: number; max: number } | null>(null);
   // Commit through the latest onChange, so it builds on the latest filters.
@@ -44,10 +46,45 @@ export function PriceRangeSlider({
     latestOnChange.current = onChange;
   }, [onChange]);
 
+  // What the effect below last saw, to tell a bounds change from navigation.
+  const lastBounds = useRef({ min: bounds.min, max: bounds.max });
+  const lastCommitted = useRef({ min: committedMin, max: committedMax });
+
   // The URL wins when it changes for another reason, like Clear all or Back:
   // a change still waiting to commit is dropped, or it would overwrite the
   // restored range. Our own earlier commit landing keeps the newer move.
   useEffect(() => {
+    const prevBounds = lastBounds.current;
+    const prevCommitted = lastCommitted.current;
+    lastBounds.current = { min: bounds.min, max: bounds.max };
+    lastCommitted.current = { min: committedMin, max: committedMax };
+
+    // Load more can widen the bounds; an open end then follows its edge
+    // although the URL did not change. Keep a pending move, rebased.
+    const follows = (prev: number, value: number, prevEdge: number, edge: number) =>
+      value === prev || (prev === prevEdge && value === edge);
+    const boundsMoved =
+      prevBounds.min !== bounds.min || prevBounds.max !== bounds.max;
+    if (
+      boundsMoved &&
+      follows(prevCommitted.min, committedMin, prevBounds.min, bounds.min) &&
+      follows(prevCommitted.max, committedMax, prevBounds.max, bounds.max)
+    ) {
+      const pending = pendingValue.current;
+      if (pendingCommit.current !== null && pending !== null) {
+        const max =
+          pending.max >= prevBounds.max ? bounds.max : Math.min(pending.max, bounds.max);
+        const lowest =
+          pending.min <= prevBounds.min ? bounds.min : Math.max(pending.min, bounds.min);
+        const rebased = { min: Math.min(lowest, max), max };
+        pendingValue.current = rebased;
+        setDraft(rebased);
+      } else if (lastSent.current === null) {
+        setDraft({ min: committedMin, max: committedMax });
+      }
+      return;
+    }
+
     const sent = lastSent.current;
     const ownCommit =
       sent !== null && sent.min === committedMin && sent.max === committedMax;
@@ -55,10 +92,11 @@ export function PriceRangeSlider({
       if (ownCommit) return;
       clearTimeout(pendingCommit.current);
       pendingCommit.current = null;
+      pendingValue.current = null;
     }
     lastSent.current = null;
     setDraft({ min: committedMin, max: committedMax });
-  }, [committedMin, committedMax]);
+  }, [committedMin, committedMax, bounds.min, bounds.max]);
 
   useEffect(
     () => () => {
@@ -69,11 +107,14 @@ export function PriceRangeSlider({
 
   const move = (next: { min: number; max: number }) => {
     setDraft(next);
+    pendingValue.current = next;
     if (pendingCommit.current !== null) clearTimeout(pendingCommit.current);
     pendingCommit.current = setTimeout(() => {
+      const value = pendingValue.current ?? next;
       pendingCommit.current = null;
-      lastSent.current = next;
-      latestOnChange.current(next);
+      pendingValue.current = null;
+      lastSent.current = value;
+      latestOnChange.current(value);
     }, COMMIT_DELAY_MS);
   };
 

@@ -110,6 +110,19 @@ describe("DestinationCarousel", () => {
     expect(screen.getByText(/No stays are listed yet/)).toBeTruthy();
   });
 
+  it("links to every stay when the listings have no city to group by", () => {
+    listingsState.current = {
+      properties: [listing("1", ""), listing("2", "  ")],
+      loading: false,
+      error: "",
+    };
+    render(<DestinationCarousel />);
+    expect(screen.queryByText(/No stays are listed yet/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Browse all stays" }).getAttribute("href")).toBe(
+      "/rent",
+    );
+  });
+
   it("shows the cities of the loaded listings", () => {
     listingsState.current = {
       properties: [listing("1", "Heredia")],

@@ -22,8 +22,25 @@ export const routes = {
     next ? withQuery('/login', new URLSearchParams({ next })) : '/login',
 };
 
+const DEFAULT_NEXT = '/dashboard';
+// Any origin works: we only compare it with what the parsed path resolves to.
+const PROBE_ORIGIN = 'http://safetrust.invalid';
+// URL parsing drops tab, newline and carriage return, so "/\t/evil.example"
+// would become "//evil.example": refuse control characters outright.
+const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F]/;
+
+/**
+ * A same-site path to continue to after sign-in, or /dashboard. The value is
+ * parsed the way a browser resolves it, and kept only if that stays on this
+ * origin; the normalized path is returned, never the raw input.
+ */
 export function safeNextPath(next: string | undefined): string {
-  return next?.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')
-    ? next
-    : '/dashboard';
+  if (!next?.startsWith('/') || CONTROL_CHARACTERS.test(next)) return DEFAULT_NEXT;
+  try {
+    const url = new URL(next, PROBE_ORIGIN);
+    if (url.origin !== PROBE_ORIGIN) return DEFAULT_NEXT;
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return DEFAULT_NEXT;
+  }
 }

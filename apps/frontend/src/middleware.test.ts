@@ -81,6 +81,18 @@ describe('middleware', () => {
     expect(url.pathname).toBe('/apartment/a/escrow/create');
   });
 
+  it.each(['%2F%09%2Fevil.example', '%2F%0A%2Fevil.example', '%2F%0D%2Fevil.example'])(
+    'never follows a next page hidden behind a control character (%s)',
+    async (next) => {
+      const response = await middleware(
+        makeRequest(`http://localhost/login?next=${next}`, { 'firebase-token': FAKE_JWT }),
+      );
+      const url = new URL(response.headers.get('Location')!);
+      expect(url.origin).toBe('http://localhost');
+      expect(url.pathname).toBe('/dashboard');
+    },
+  );
+
   it('never follows a next page on another origin', async () => {
     const response = await middleware(
       makeRequest('http://localhost/login?next=%2F%2Fevil.example', {

@@ -70,7 +70,14 @@ export function SideBar({
                   <UnreadBadge userId={user.uid} />
                 )}
                 {item.badge === "notifications" && notificationCount > 0 && (
-                  <span className="ml-auto flex min-w-[18px] shrink-0 items-center justify-center rounded-full bg-info px-1.5 text-xs font-bold text-info-foreground">
+                  <span
+                    className={cn(
+                      "ml-auto flex min-w-[18px] shrink-0 items-center justify-center rounded-full bg-info px-1.5 text-xs font-bold text-info-foreground",
+                      // The 64px md rail has no room beside the icon: pin a small badge to its corner.
+                      "md:absolute md:right-0.5 md:top-0.5 md:ml-0 md:h-4 md:min-w-4 md:px-1 md:text-[10px] md:leading-none",
+                      "lg:static lg:ml-auto lg:h-auto lg:min-w-[18px] lg:px-1.5 lg:text-xs lg:leading-normal",
+                    )}
+                  >
                     <span aria-hidden="true">{notificationCount}</span>
                     <span className="sr-only">
                       {notificationCount} unread notifications

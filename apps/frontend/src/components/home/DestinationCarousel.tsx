@@ -87,10 +87,21 @@ export default function DestinationCarousel() {
             Try again
           </button>
         </div>
-      ) : destinations.length === 0 ? (
+      ) : properties.length === 0 ? (
         <p className="home-glass mx-auto max-w-md rounded-2xl p-6 text-center text-muted-foreground">
           No stays are listed yet. New destinations appear here as hosts list
           them.
+        </p>
+      ) : destinations.length === 0 ? (
+        // Stays exist, but none names its city yet.
+        <p className="home-glass mx-auto max-w-md rounded-2xl p-6 text-center text-muted-foreground">
+          We can&apos;t group these stays by destination yet.{" "}
+          <Link
+            href={routes.rent()}
+            className="font-semibold text-foreground underline underline-offset-4"
+          >
+            Browse all stays
+          </Link>
         </p>
       ) : (
         <DestinationList destinations={destinations} />
