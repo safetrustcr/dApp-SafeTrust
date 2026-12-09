@@ -90,16 +90,18 @@ There are two ways to set up the accounts. Pick one:
 
 The platform account is every escrow's dispute resolver and receives the
 platform fee. The API won't deploy an escrow without it
-(`503 ESCROW_NOT_CONFIGURED`). From `apps/api`:
+(`503 ESCROW_NOT_CONFIGURED`). Run the script from `apps/api` (it reads
+`apps/api/.env` from step 2), then go back to the repo root:
 
 ```bash
 cd apps/api
 pnpm exec tsx scripts/create-platform-account.ts --write-env
+cd ../..
 ```
 
 The script (`apps/api/scripts/create-platform-account.ts`):
 
-1. Creates a new keypair and funds it with Friendbot.
+1. Creates a new keypair, prints it, and funds it with Friendbot.
 2. Adds a USDC trustline for `USDC_TRUSTLINE_ADDRESS`, then checks it on Horizon.
 3. With `--write-env`, writes the **public** address to `apps/api/.env` as
    `PLATFORM_STELLAR_ADDRESS`. Without the flag it only prints the line.
@@ -107,12 +109,17 @@ The script (`apps/api/scripts/create-platform-account.ts`):
 It refuses to run against mainnet, and won't replace a real address already
 in `.env` unless you add `--force`.
 
-> **The secret key is printed once and never saved.** Store it in a password
-> manager. Don't put it in `.env` or commit it. You need it to **resolve
-> disputes**: the admin signs the resolution with this wallet (step 7).
+> **The secret key is printed once and never saved.** It's shown before the
+> account is funded, so you keep it even if a later step fails. Store it in a
+> password manager. Don't put it in `.env` or commit it. You need it to
+> **resolve disputes**: the admin signs the resolution with this wallet (step 7).
 
-Restart the API so it reads the new address. Then, in the web app, set up the
-other two wallets (Freighter, or a compatible wallet, set to **Testnet**):
+Start the apps now so you can set up the wallets in the web app. From the
+repo root run `pnpm dev` (step 5). If the API is already running, restart it
+so it reads the new address.
+
+Then set up the three wallets in the web app (Freighter, or a compatible
+wallet, set to **Testnet**):
 
 - **Host:** sign in as the apartment's owner, connect a wallet and link it.
   Fund it with Friendbot and add the USDC trustline. Until the host has a
@@ -122,6 +129,16 @@ other two wallets (Freighter, or a compatible wallet, set to **Testnet**):
   Readiness** checklist walks through each step: *Link this wallet*,
   *Fund with Friendbot*, *Add USDC trustline*, then *Get test USDC*
   (step 4). Use a different wallet from the host's.
+- **Admin (platform wallet):** import the platform secret into a testnet
+  wallet, sign in as a user with the `admin` role and link that wallet.
+  Resolving a dispute needs both the role and this wallet, or step 7 returns
+  `403`. The seeded `admin@safetrust.local` already has the role. To give it to
+  another user, add a row in the Hasura console (the `admin` role is
+  `role_id` 3 in the seed data):
+
+  ```graphql
+  mutation { insert_user_roles_one(object: { user_id: "<firebase uid>", role_id: 3 }) { user_id } }
+  ```
 
 Then lower the apartment's deposit (step 4) and continue at step 5.
 
@@ -177,13 +194,20 @@ more than the faucet gives. Pick one:
 mutation { update_apartments(where: { name: { _eq: "Testnet Demo Apartment" } }, _set: { warranty_deposit: 2 }) { affected_rows } }
 ```
 
-Then confirm everything:
+**Option B only:** confirm everything.
 
 ```bash
 pnpm testnet:provision --check      # exits 0 when accounts, trustlines and wallet links are ready
 ```
 
+With option A, skip this: the check needs the `E2E_*_SECRET` keys from option B
+and exits early without them. Your setup is already checked: the platform
+trustline on Horizon by the script (step 3), and the guest and host wallets by
+the **Escrow Wallet Readiness** checklist.
+
 ## 5. Start the apps
+
+From the repo root (already running if you followed option A):
 
 ```bash
 pnpm dev                            # api on :3002, web on :3001
@@ -312,7 +336,7 @@ happy-path table and one dispute-path table into the PR.
 | `403 WALLET_NOT_REGISTERED` on deploy | the guest wallet isn't linked: rerun `pnpm testnet:provision` |
 | `409 HOST_WALLET_MISSING` | the host has no primary wallet: rerun `pnpm testnet:provision` |
 | `404 UNKNOWN_TRANSACTION` on send-transaction | `escrow_pending_actions` isn't tracked in Hasura: `make metadata-check` |
-| `403` from resolve-dispute as admin | `PLATFORM_STELLAR_ADDRESS` isn't the admin's linked wallet (`E2E_PLATFORM_SECRET`) |
+| `403` from resolve-dispute as admin | `PLATFORM_STELLAR_ADDRESS` isn't the admin's linked wallet: link the platform wallet to the admin (step 3), or check `E2E_PLATFORM_SECRET` (option B) |
 | Fund fails on chain | the guest has too little USDC, or no trustline |
 | `502` from Trustless Work with a 429 in the log | rate limit: wait 60 s; lower `E2E_TW_RATE_BUDGET` if other tools share the key |
 | Cron reconciliation returns 401 | `RECONCILIATION_SECRET` differs between `apps/api/.env` and `infra/backend/.env` |

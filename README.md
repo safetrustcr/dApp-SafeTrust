@@ -120,6 +120,7 @@ SafeTrust uses Firebase for authentication.
 2. **Authentication → Sign-in method** → enable **Email/Password**.
 3. **Project Settings → Your apps** → register a Web app → copy the config values into `apps/frontend/.env.local`.
 4. **Project Settings → Service Accounts** → Generate new private key → copy `project_id`, `client_email`, `private_key` into `infra/backend/.env.local`.
+5. Put the same three values in `apps/api/.env` as `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY`. The API verifies sign-ins with its own Firebase Admin credentials, so with the placeholders from `.env.example` it can't verify anyone.
 
 ---
 
@@ -151,14 +152,16 @@ fails with `503 ESCROW_NOT_CONFIGURED`. Create one from `apps/api`:
 ```bash
 cd apps/api
 pnpm exec tsx scripts/create-platform-account.ts --write-env
+cd ../..
 ```
 
 The script funds a new testnet account with Friendbot, adds the USDC trustline,
 and writes its **public** address to `apps/api/.env` as `PLATFORM_STELLAR_ADDRESS`.
 It refuses to run against mainnet.
 
-> The secret key is printed **once** and never saved. Keep it in a password
-> manager, not in `.env`: an admin needs it to resolve disputes.
+> The secret key is printed **once**, before the account is funded, and never
+> saved. Keep it in a password manager, not in `.env`: an admin needs it to
+> resolve disputes, with this wallet linked to their account.
 
 Then, for a booking by hand:
 

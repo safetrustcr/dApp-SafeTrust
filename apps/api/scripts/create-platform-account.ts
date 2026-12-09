@@ -18,6 +18,7 @@
  * STELLAR_NETWORK_PASSPHRASE and STELLAR_HORIZON_URL (testnet by default).
  */
 import 'dotenv/config';
+import { parse } from 'dotenv';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -75,11 +76,33 @@ function readConfig() {
   return { passphrase, usdcIssuer, horizonUrl };
 }
 
-/** Whether .env already holds a real platform address (not empty or a placeholder). */
+/**
+ * Whether .env already holds a real platform address (not empty or a
+ * placeholder), read the way dotenv reads it: quotes and inline comments
+ * removed, and the last assignment wins.
+ */
 function existingAddress(envText: string): string | null {
-  const line = envText.match(new RegExp(`^${ENV_KEY}=(.*)$`, 'm'));
-  const value = line?.[1].trim().replace(/^["']|["']$/g, '') ?? '';
+  const value = parse(envText)[ENV_KEY]?.trim() ?? '';
   return StrKey.isValidEd25519PublicKey(value) ? value : null;
+}
+
+/**
+ * .env with exactly one assignment of the platform address, where the first
+ * one was. dotenv keeps the last assignment, so every other one is removed.
+ */
+function withAddress(envText: string, address: string): string {
+  const line = `${ENV_KEY}=${address}`;
+  const assignment = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${ENV_KEY}[ \\t]*=.*$`);
+  const lines = envText.split(/\r?\n/);
+  let written = false;
+  const kept = lines.flatMap((current) => {
+    if (!assignment.test(current)) return [current];
+    if (written) return [];
+    written = true;
+    return [line];
+  });
+  if (written) return kept.join('\n');
+  return `${envText.replace(/\n?$/, '\n')}${line}\n`;
 }
 
 function envPath() {
@@ -150,6 +173,14 @@ async function main() {
   console.log(`  Horizon:     ${horizonUrl}`);
   console.log(`  USDC issuer: ${usdcIssuer}\n`);
 
+  // Shown before any network call: if a later step fails, the funded account
+  // stays reachable. Running again would create a different account.
+  console.log('Public address (safe to share):');
+  console.log(`  ${address}`);
+  console.log('\nSecret key: shown ONCE, never saved. Store it in a password manager now.');
+  console.log('Do not put it in .env, commit it, or paste it anywhere public.');
+  console.log(`  ${keypair.secret()}\n`);
+
   process.stdout.write('1/3 Funding with Friendbot… ');
   await fundWithFriendbot(address);
   console.log('done');
@@ -165,22 +196,12 @@ async function main() {
   console.log('done\n');
 
   if (writeEnv) {
-    const line = `${ENV_KEY}=${address}`;
-    const pattern = new RegExp(`^${ENV_KEY}=.*$`, 'm');
-    const next = pattern.test(envText)
-      ? envText.replace(pattern, line)
-      : `${envText.replace(/\n?$/, '\n')}${line}\n`;
-    writeFileSync(envPath(), next);
+    writeFileSync(envPath(), withAddress(envText, address));
     console.log(`✔ Wrote ${ENV_KEY} to ${envPath()} (public address only).`);
   } else {
     console.log(`Add this to apps/api/.env:\n\n  ${ENV_KEY}=${address}\n`);
   }
 
-  console.log('\nPublic address (safe to share):');
-  console.log(`  ${address}`);
-  console.log('\nSecret key: shown ONCE, never saved. Store it in a password manager.');
-  console.log('Do not put it in .env, commit it, or paste it anywhere public.');
-  console.log(`  ${keypair.secret()}`);
   console.log('\nThen restart the API so it picks up the new address.');
 }
 

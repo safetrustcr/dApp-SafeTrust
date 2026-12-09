@@ -61,6 +61,34 @@ describe("usePollarWalletSync", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it("retries with a token that arrived while a failed request was pending", async () => {
+    let answer!: (response: { ok: boolean; status: number }) => void;
+    fetchMock.mockImplementationOnce(
+      () => new Promise((resolve) => { answer = resolve; }),
+    );
+    state.pollar = { address: ADDRESS, pollarAccessToken: "expired-token" };
+    const { rerender } = renderHook(() => usePollarWalletSync());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+    state.pollar = { address: ADDRESS, pollarAccessToken: "fresh-token" };
+    rerender();
+    await Promise.resolve();
+    expect(fetchMock).toHaveBeenCalledOnce(); // one request at a time
+
+    answer({ ok: false, status: 401 });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).pollarAccessToken).toBe("fresh-token");
+  });
+
+  it("does not retry a failure when nothing changed", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 502 });
+    state.pollar = { address: ADDRESS, pollarAccessToken: "pollar-token" };
+    renderHook(() => usePollarWalletSync());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("syncs again for the next Firebase user on the same device", async () => {
     state.pollar = { address: ADDRESS, pollarAccessToken: "pollar-token" };
     const { rerender } = renderHook(() => usePollarWalletSync());
