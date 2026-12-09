@@ -72,6 +72,20 @@ pnpm testnet:provision --check
 
 The script reads `.env.testnet.local` (gitignored) and refuses to run against mainnet. It creates or reuses disposable keypairs for the guest, host, and platform roles, funds them on Stellar testnet, ensures the USDC trustline and minimum balance, links each wallet to the matching SafeTrust user record, and seeds the host-owned apartment used by the demo flow.
 
+### Only need the platform account?
+
+If you book by hand with your own browser wallets, you only need the platform
+account (dispute resolver and fee receiver). From `apps/api`:
+
+```bash
+pnpm exec tsx scripts/create-platform-account.ts --write-env
+```
+
+It funds a new testnet account, adds the USDC trustline and writes the public
+address to `apps/api/.env` as `PLATFORM_STELLAR_ADDRESS`. The secret key is
+printed once and never saved: keep it in a password manager, since resolving a
+dispute needs it. Full walkthrough: [testnet booking runbook](../testnet-booking.md#3-provision-the-testnet-accounts).
+
 ## Run tests before opening a PR
 
 ```bash
