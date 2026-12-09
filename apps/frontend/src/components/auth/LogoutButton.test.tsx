@@ -6,7 +6,7 @@
  *
  * Real LogoutButton, PollarProvider, useWalletBridge and auth store; the
  * Pollar SDK is replaced by a small stateful fake with the same surface
- * (wallet / isAuthenticated / login / logout).
+ * (wallet / isAuthenticated / verified / login / logout / getClient).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -36,6 +36,18 @@ const sdk = vi.hoisted(() => {
       emit();
     }),
     login: vi.fn(),
+    // A stable PollarClient: the provider reads its auth state on render and
+    // registers it for XDR signing.
+    client: {
+      getAuthState: () =>
+        wallet
+          ? {
+              step: 'authenticated' as const,
+              session: { token: { accessToken: `pollar-token-${wallet.address}` } },
+            }
+          : { step: 'idle' as const },
+      signTx: vi.fn(),
+    },
   };
 });
 
@@ -48,6 +60,7 @@ const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 
 vi.mock('@pollar/react', async () => {
   const React = await import('react');
+  const getPollarClient = () => sdk.client;
   return {
     PollarProvider: ({ children }: { children: React.ReactNode }) => children,
     usePollar: () => {
@@ -55,6 +68,8 @@ vi.mock('@pollar/react', async () => {
       return {
         wallet,
         isAuthenticated: Boolean(wallet),
+        verified: Boolean(wallet),
+        getClient: getPollarClient,
         login: sdk.login,
         logout: () => sdk.logout(),
         signAndSubmitTx: vi.fn(),

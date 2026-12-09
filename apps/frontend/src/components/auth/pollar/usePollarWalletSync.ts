@@ -6,23 +6,29 @@ import { useAuthUser } from "@/components/auth/hooks/auth.hook";
 
 /**
  * Syncs a Pollar G-address to public.user_wallets via POST /api/auth/activate-wallet.
- * Runs once per address when the guest has an active Firebase session, fetching
- * a fresh ID token directly from the live Firebase user.
+ *
+ * The API verifies the Pollar session itself, so the request carries the
+ * SDK's access token, which exists only once Pollar has verified the session.
+ * Until then nothing is sent (the API would answer 400). Runs once per
+ * Firebase user and address, with a fresh ID token from the live Firebase user.
  */
 export function usePollarWalletSync() {
-  const { address } = usePollarWallet();
+  const { address, pollarAccessToken } = usePollarWallet();
   const { user } = useAuthUser();
-  const syncedAddress = useRef<string | null>(null);
+  // `${uid}:${address}` pairs already synced, or being synced right now.
+  const synced = useRef<string | null>(null);
+  const inFlight = useRef<string | null>(null);
 
   useEffect(() => {
     if (!user) {
-      syncedAddress.current = null;
+      synced.current = null;
       return;
     }
+    if (!address || !pollarAccessToken) return;
 
-    if (!address || syncedAddress.current === address) {
-      return;
-    }
+    const key = `${user.uid}:${address}`;
+    if (synced.current === key || inFlight.current === key) return;
+    inFlight.current = key;
 
     const apiUrl = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:3002";
 
@@ -43,12 +49,14 @@ export function usePollarWalletSync() {
           return;
         }
 
-        syncedAddress.current = address;
+        synced.current = key;
       } catch (error) {
         console.error("[pollar] wallet sync failed:", error);
+      } finally {
+        if (inFlight.current === key) inFlight.current = null;
       }
     };
 
     void syncWallet();
-  }, [address, user]);
+  }, [address, pollarAccessToken, user]);
 }
