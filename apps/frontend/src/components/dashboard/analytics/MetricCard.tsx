@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { ArrowUp, ArrowDown, Minus } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { MetricData, formatNumber, formatCurrency } from "@/lib/chart-utils";
@@ -57,7 +57,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   };
 
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{
@@ -107,7 +107,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
 
           {/* Main value */}
           <div className="space-y-2">
-            <motion.div
+            <m.div
               className="text-3xl font-bold text-white"
               initial={{ scale: 0.5, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
@@ -119,7 +119,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
               }}
             >
               {formatValue(metric.value)}
-            </motion.div>
+            </m.div>
 
             {/* Change indicator */}
             <div
@@ -140,7 +140,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
           </div>
 
           {/* Animated glow effect */}
-          <motion.div
+          <m.div
             className={cn(
               "absolute inset-0 opacity-0 pointer-events-none",
               "bg-gradient-to-r from-transparent via-blue-500/10 to-transparent",
@@ -158,6 +158,6 @@ export const MetricCard: React.FC<MetricCardProps> = ({
           />
         </div>
       </Card>
-    </motion.div>
+    </m.div>
   );
 };

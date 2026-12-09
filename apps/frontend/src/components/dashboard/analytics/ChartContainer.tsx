@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import {
   LineChart,
   Line,
@@ -65,7 +66,7 @@ const CustomTooltip: React.FC<CustomTooltipProps> = ({
   if (!active || !payload || !payload.length) return null;
 
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0, scale: 0.9 }}
       animate={{ opacity: 1, scale: 1 }}
       className="bg-slate-800 border border-slate-700 rounded-lg p-3 shadow-lg"
@@ -85,7 +86,7 @@ const CustomTooltip: React.FC<CustomTooltipProps> = ({
           </span>
         </div>
       ))}
-    </motion.div>
+    </m.div>
   );
 };
 
@@ -111,7 +112,7 @@ export const ChartContainer: React.FC<ChartContainerProps> = ({
   const toggleMetric = (metric: string) => {
     setSelectedMetrics((prev) =>
       prev.includes(metric)
-        ? prev.filter((m) => m !== metric)
+        ? prev.filter((item) => item !== metric)
         : [...prev, metric],
     );
   };
@@ -224,7 +225,7 @@ export const ChartContainer: React.FC<ChartContainerProps> = ({
   ];
 
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6, ease: "easeOut" }}
@@ -307,7 +308,7 @@ export const ChartContainer: React.FC<ChartContainerProps> = ({
         {/* Chart */}
         <div className="p-6">
           <AnimatePresence mode="wait">
-            <motion.div
+            <m.div
               key={chartType}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -318,10 +319,10 @@ export const ChartContainer: React.FC<ChartContainerProps> = ({
               <ResponsiveContainer width="100%" height="100%">
                 {renderChart()}
               </ResponsiveContainer>
-            </motion.div>
+            </m.div>
           </AnimatePresence>
         </div>
       </Card>
-    </motion.div>
+    </m.div>
   );
 };
