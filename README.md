@@ -103,7 +103,12 @@ cp apps/frontend/.env.example apps/frontend/.env.local
 cp infra/backend/.env.example infra/backend/.env.local
 ```
 
-Fill in both files before continuing. See the sections below for how to obtain each value.
+**Step 3 — API (escrows, Trustless Work, Stellar):**
+```bash
+cp apps/api/.env.example apps/api/.env
+```
+
+Fill in these files before continuing. See the sections below for how to obtain each value.
 
 ---
 
@@ -115,6 +120,7 @@ SafeTrust uses Firebase for authentication.
 2. **Authentication → Sign-in method** → enable **Email/Password**.
 3. **Project Settings → Your apps** → register a Web app → copy the config values into `apps/frontend/.env.local`.
 4. **Project Settings → Service Accounts** → Generate new private key → copy `project_id`, `client_email`, `private_key` into `infra/backend/.env.local`.
+5. Put the same three values in `apps/api/.env` as `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY`. The API verifies sign-ins with its own Firebase Admin credentials, so with the placeholders from `.env.example` it can't verify anyone.
 
 ---
 
@@ -127,13 +133,44 @@ Required for escrow deploy, fund, and release flows.
 3. **Settings → API Keys** → Request API Key → select **Testnet**.
 4. Copy the key immediately — shown only once.
 
-Add to `apps/frontend/.env.local`:
+Add to `apps/api/.env` (only the API calls Trustless Work; never put the key in the frontend env):
 ```dotenv
 TRUSTLESS_WORK_API_KEY=<your_testnet_key>
 TRUSTLESS_WORK_API_URL=https://dev.api.trustlesswork.com
 ```
 
 Full guide: [docs.trustlesswork.com → Request API Key](https://docs.trustlesswork.com/trustless-work/introduction/developer-resources/request-api-key)
+
+---
+
+### 4b. Testnet escrow setup (platform account)
+
+To create escrows on Stellar testnet, the API needs a **platform account**: the
+dispute resolver for every escrow, holding a USDC trustline. Without it, deploy
+fails with `503 ESCROW_NOT_CONFIGURED`. Create one from `apps/api`:
+
+```bash
+cd apps/api
+pnpm exec tsx scripts/create-platform-account.ts --write-env
+cd ../..
+```
+
+The script funds a new testnet account with Friendbot, adds the USDC trustline,
+and writes its **public** address to `apps/api/.env` as `PLATFORM_STELLAR_ADDRESS`.
+It refuses to run against mainnet.
+
+> The secret key is printed **once**, before the account is funded, and never
+> saved. Keep it in a password manager, not in `.env`: an admin needs it to
+> resolve disputes, with this wallet linked to their account.
+
+Then, for a booking by hand:
+
+1. **Host:** link a testnet wallet to the apartment owner's account, fund it, and add the USDC trustline.
+2. **Guest:** follow the **Escrow Wallet Readiness** checklist on the booking page (link, fund, trustline, then test USDC from [faucet.circle.com](https://faucet.circle.com)).
+3. **Deposit:** use an apartment with a small warranty deposit, such as 5 USDC. The faucet won't cover the seeded amounts.
+
+Full walkthrough, the scripted alternative (`pnpm testnet:provision`) and
+troubleshooting: [docs/testnet-booking.md](docs/testnet-booking.md).
 
 ---
 

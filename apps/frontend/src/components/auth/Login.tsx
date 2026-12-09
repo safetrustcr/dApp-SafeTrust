@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { FirebaseError } from "firebase/app";
 import { auth } from "@/lib/firebase";
+import { safeNextPath } from "@/lib/routes";
 import { useGlobalAuthenticationStore } from "@/core/store/data";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -48,7 +49,11 @@ export default function Login() {
   const [error, setError] = useState("");
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
 
-  const redirectPath = searchParams?.get("redirect") || "/dashboard";
+  // `next` from public pages (routes.login), `redirect` from the middleware.
+  // Only same-site paths are followed, never another origin.
+  const redirectPath = safeNextPath(
+    searchParams?.get("next") ?? searchParams?.get("redirect") ?? undefined,
+  );
 
   useEffect(() => {
     if (token) {

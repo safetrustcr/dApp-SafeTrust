@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { format } from "date-fns";
 import { Calendar as CalendarIcon, ChevronDown } from "lucide-react";
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -94,12 +94,12 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
             <CalendarIcon className="w-4 h-4" />
             <span>{formatDateRange(value)}</span>
           </div>
-          <motion.div
+          <m.div
             animate={{ rotate: isOpen ? 180 : 0 }}
             transition={{ duration: 0.2 }}
           >
             <ChevronDown className="w-4 h-4" />
-          </motion.div>
+          </m.div>
         </Button>
       </PopoverTrigger>
 
@@ -107,7 +107,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         className="w-auto p-0 bg-slate-800 border-slate-700"
         align="start"
       >
-        <motion.div
+        <m.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.95 }}
@@ -176,7 +176,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
               </div>
             )}
           </div>
-        </motion.div>
+        </m.div>
       </PopoverContent>
     </Popover>
   );

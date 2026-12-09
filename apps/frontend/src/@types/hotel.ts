@@ -22,7 +22,10 @@ export interface HotelListing extends HotelAmenitySummary {
   promoted: boolean;
   images: [string, ...string[]];
   category: 'Family' | 'Students' | 'Travelers' | 'Uncategorized';
+  /** Province (or city when none is recognised), for the location filters. */
   location: string;
+  /** The listing's own city, kept for free-text search (e.g. "Escazú"). */
+  city?: string;
   owner: HotelOwner;
   description: string;
   favorite?: boolean;

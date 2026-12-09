@@ -1,4 +1,5 @@
 @import "../styles/scroball.css";
+@import "../components/home/home-glass.css";
 
 @tailwind base;
 @tailwind components;
@@ -27,6 +28,20 @@
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
     --ring: 201 90% 35%;
+    --action-border: 215 20% 56%; /* home glass CTA outline: 3.5:1 on white */
+    /* Dashboard shell tokens, from the frontend-SafeTrust baseline. */
+    --nav-active: 210 40% 96.1%;
+    --nav-active-foreground: 222.2 47.4% 11.2%;
+    --nav-active-icon: 17.5 88.3% 40.4%;
+    --nav-indicator: 20.5 90.2% 48.2%;
+    --nav-hover: 210 40% 96.1%;
+    --nav-hover-foreground: 222.2 84% 4.9%;
+    --nav-ring: 20.5 90.2% 48.2%;
+    --glass: 0 0% 100% / 0.72;
+    --glass-border: 214.3 31.8% 91.4% / 0.9;
+    --glass-shadow: 222 47% 11% / 0.06;
+    --info: 221 83% 40%; /* status blue, distinct from the orange brand (8:1 on white) */
+    --info-foreground: 0 0% 100%;
     --radius: 0.75rem;
     --chart-1: 24.6 95% 53.1%;
     --chart-2: 221.2 83.2% 53.3%;
@@ -57,6 +72,19 @@
     --border: 217.2 32.6% 17.5%;
     --input: 217.2 32.6% 17.5%;
     --ring: 199 95% 74%;
+    --action-border: 24.6 95% 53.1%;
+    --nav-active: 13 81% 15% / 0.3;
+    --nav-active-foreground: 30.7 97.2% 72.4%;
+    --nav-active-icon: 24.6 95% 53.1%;
+    --nav-indicator: 24.6 95% 53.1%;
+    --nav-hover: 20 35% 14%;
+    --nav-hover-foreground: 30.7 97.2% 72.4%;
+    --nav-ring: 27 96% 61%;
+    --glass: 222 47% 8% / 0.9;
+    --glass-border: 215 25% 27% / 0.6;
+    --glass-shadow: 0 0% 0% / 0.25;
+    --info: 213 94% 68%;
+    --info-foreground: 229 84% 5%;
     --chart-1: 24.6 95% 53.1%;
     --chart-2: 221.2 83.2% 53.3%;
     --chart-3: 142.1 76.2% 36.3%;
@@ -111,6 +139,54 @@ html [data-sonner-toaster][data-sonner-theme="light"] {
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
+  }
+
+  /* /rent price slider: two native range inputs share one rail, so only
+     their thumbs take the pointer (PriceRangeSlider). */
+  .price-range-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    appearance: none;
+    background: transparent;
+    pointer-events: none;
+  }
+  .price-range-input::-webkit-slider-thumb {
+    appearance: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 2px solid hsl(var(--background));
+    border-radius: 9999px;
+    background: hsl(var(--primary));
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+    cursor: grab;
+    pointer-events: auto;
+  }
+  .price-range-input::-moz-range-thumb {
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 2px solid hsl(var(--background));
+    border-radius: 9999px;
+    background: hsl(var(--primary));
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+    cursor: grab;
+    pointer-events: auto;
+  }
+  .price-range-input::-moz-range-track {
+    background: transparent;
+  }
+  .price-range-input:focus-visible {
+    outline: none;
+  }
+  .price-range-input:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  .price-range-input:focus-visible::-moz-range-thumb {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
 
   /* Glass effects with progressive enhancement & fallback */
