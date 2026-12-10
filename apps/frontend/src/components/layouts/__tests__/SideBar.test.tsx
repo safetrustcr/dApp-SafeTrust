@@ -52,10 +52,14 @@ describe("SideBar component role-based navigation", () => {
     expect(screen.getByRole("link", { name: /Escrows/ })).toBeDefined();
     expect(screen.getByRole("link", { name: /Rent/ })).toBeDefined();
     expect(screen.getByRole("link", { name: /Guest view/ })).toBeDefined();
+    expect(screen.getByRole("link", { name: /Suggestions view/ }).getAttribute("href")).toBe("/suggestions");
+    expect(screen.getByRole("link", { name: /Profile/ }).getAttribute("href")).toBe("/dashboard/profile");
+    expect(screen.queryByRole("link", { name: /^Hotels/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /New Hotel/ })).toBeNull();
 
     // Guest should NOT see host items or admin items
     expect(screen.queryByRole("link", { name: /Escrow Dashboard/ })).toBeNull();
-    expect(screen.queryByRole("link", { name: /^Apartments/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /My apartments/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /New Apartment/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Users/ })).toBeNull();
   });
@@ -73,8 +77,10 @@ describe("SideBar component role-based navigation", () => {
     render(<SideBar variant="drawer" isOpen />);
 
     expect(screen.getByRole("link", { name: /Escrow Dashboard/ })).toBeDefined();
-    expect(screen.getByRole("link", { name: /^Apartments/ })).toBeDefined();
+    expect(screen.getByRole("link", { name: /My apartments/ })).toBeDefined();
     expect(screen.getByRole("link", { name: /New Apartment/ })).toBeDefined();
+    expect(screen.getByRole("link", { name: /^Hotels/ }).getAttribute("href")).toBe("/dashboard/hotels");
+    expect(screen.getByRole("link", { name: /New Hotel/ }).getAttribute("href")).toBe("/dashboard/hotels/new");
 
     // Host should NOT see Guest view or Admin Users
     expect(screen.queryByRole("link", { name: /Guest view/ })).toBeNull();

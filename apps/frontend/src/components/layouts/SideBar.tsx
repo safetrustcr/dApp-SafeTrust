@@ -48,7 +48,7 @@ export function SideBar({
         className,
       )}
     >
-      <div className="flex flex-1 flex-col overflow-y-auto scrollbar-scroball">
+      <div className="flex flex-1 flex-col overflow-y-auto scrollbar-soft">
         <nav aria-label="Dashboard" className="flex flex-1 flex-col gap-1 p-2">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -62,8 +62,12 @@ export function SideBar({
                 className={navItemClass(active)}
               >
                 <Icon className={navIconClass(active)} aria-hidden="true" />
-                <span className="md:hidden lg:block">{item.label}</span>
-                <span className="absolute left-14 z-50 hidden whitespace-nowrap rounded bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md md:group-hover:block lg:group-hover:hidden">
+                {/* On the icon-only md rail the label stays readable to screen readers. */}
+                <span className="md:sr-only lg:not-sr-only">{item.label}</span>
+                <span
+                  aria-hidden="true"
+                  className="absolute left-14 z-50 hidden whitespace-nowrap rounded bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md md:group-hover:block md:group-focus-visible:block lg:group-hover:hidden lg:group-focus-visible:hidden"
+                >
                   {item.label}
                 </span>
                 {item.badge === "messages" && user?.uid && (

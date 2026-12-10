@@ -7,49 +7,62 @@ import {
   Hotel,
   LayoutDashboard,
   MessageSquare,
+  PlusCircle,
   PlusSquare,
   Shield,
+  Sparkles,
+  User,
   Users,
 } from "lucide-react";
+import { routes } from "@/lib/routes";
 
 export type NavItem = {
   href: string;
   label: string;
   icon: LucideIcon;
+  /** Extra path prefixes that should also mark this item active. */
   matches?: string[];
   badge?: "notifications" | "messages";
-  /** Allowed roles: if omitted, available to all authenticated roles */
+  /**
+   * Allowed roles; omitted means every signed-in role. Mirrors the middleware,
+   * which stays the source of truth for access.
+   */
   roles?: string[];
 };
 
+/** Roles that may open the host areas. */
+const HOST_ROLES = ["host", "admin"];
+
+/** Same order and labels as frontend-SafeTrust's sidebar, on this app's routes. */
 export const ALL_NAV_ITEMS: NavItem[] = [
-  {
-    href: "/dashboard/escrow",
-    label: "Escrows",
-    icon: Shield,
-  },
+  { href: "/dashboard/escrow", label: "Escrows", icon: Shield },
   {
     href: "/dashboard/escrow-dashboard",
     label: "Escrow Dashboard",
     icon: LayoutDashboard,
-    roles: ["host", "admin"],
+    roles: HOST_ROLES,
   },
   {
+    // The guest home: the middleware sends guests here.
     href: "/dashboard/guest",
     label: "Guest view",
     icon: Home,
     roles: ["guest", "admin"],
   },
-  {
-    href: "/rent",
-    label: "Rent",
-    icon: Building2,
-  },
+  { href: routes.suggestions(), label: "Suggestions view", icon: Sparkles },
+  { href: routes.rent(), label: "Rent", icon: Building2 },
   {
     href: "/dashboard/hotels",
     label: "Hotels",
     icon: Hotel,
     matches: ["/dashboard/hotels/"],
+    roles: HOST_ROLES,
+  },
+  {
+    href: "/dashboard/hotels/new",
+    label: "New Hotel",
+    icon: PlusCircle,
+    roles: HOST_ROLES,
   },
   {
     href: "/dashboard/notifications",
@@ -64,30 +77,27 @@ export const ALL_NAV_ITEMS: NavItem[] = [
     badge: "messages",
     matches: ["/dashboard/messages/"],
   },
-  {
-    href: "/dashboard/favorites",
-    label: "Favorite",
-    icon: Heart,
-  },
-  {
-    href: "/dashboard/apartments",
-    label: "Apartments",
-    icon: Home,
-    matches: ["/dashboard/apartments/"],
-    roles: ["host", "admin"],
-  },
-  {
-    href: "/dashboard/apartments/new",
-    label: "New Apartment",
-    icon: PlusSquare,
-    roles: ["host", "admin"],
-  },
+  { href: "/dashboard/favorites", label: "Favorites", icon: Heart },
   {
     href: "/dashboard/users",
     label: "Users",
     icon: Users,
     roles: ["admin"],
   },
+  {
+    href: "/dashboard/apartments",
+    label: "My apartments",
+    icon: Building2,
+    matches: ["/dashboard/apartments/"],
+    roles: HOST_ROLES,
+  },
+  {
+    href: "/dashboard/apartments/new",
+    label: "New Apartment",
+    icon: PlusSquare,
+    roles: HOST_ROLES,
+  },
+  { href: "/dashboard/profile", label: "Profile", icon: User },
 ];
 
 export function getNavItemsForRole(activeRole: string | null): NavItem[] {
