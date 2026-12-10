@@ -40,6 +40,12 @@
     --glass: 0 0% 100% / 0.72;
     --glass-border: 214.3 31.8% 91.4% / 0.9;
     --glass-shadow: 222 47% 11% / 0.06;
+    --scrollbar-track: 210 40% 96.1%;
+    --scrollbar-edge: 214 20% 80%;
+    --scrollbar-groove: 215 16% 47%;
+    --scrollbar-thumb: 216 71% 22%; /* logo navy */
+    --scrollbar-thumb-hover: 216 71% 32%;
+    --scrollbar-dot: 20.5 90.2% 48.2%; /* orange-600 end dots */
     --info: 221 83% 40%; /* status blue, distinct from the orange brand (8:1 on white) */
     --info-foreground: 0 0% 100%;
     --radius: 0.75rem;
@@ -83,6 +89,12 @@
     --glass: 222 47% 8% / 0.9;
     --glass-border: 215 25% 27% / 0.6;
     --glass-shadow: 0 0% 0% / 0.25;
+    --scrollbar-track: 222 40% 14%;
+    --scrollbar-edge: 217 25% 26%;
+    --scrollbar-groove: 215 20% 45%;
+    --scrollbar-thumb: 213 94% 68%; /* light logo blue */
+    --scrollbar-thumb-hover: 213 97% 78%;
+    --scrollbar-dot: 24.6 95% 53.1%; /* orange-500 end dots */
     --info: 213 94% 68%;
     --info-foreground: 229 84% 5%;
     --chart-1: 24.6 95% 53.1%;
@@ -131,6 +143,70 @@ html [data-sonner-toaster][data-sonner-theme="light"] {
   --error-text: hsl(360, 100%, 35%);
   --warning-text: hsl(31, 92%, 28%);
   --info-text: hsl(210, 92%, 35%);
+}
+
+@layer components {
+  /*
+   * Soft scrollbar from frontend-SafeTrust: a pill with a centre groove, a slim
+   * blue thumb and an orange dot at each end. Scroll areas opt in with
+   * .scrollbar-soft (the sidebar). Chromium ignores ::-webkit-scrollbar styles
+   * once scrollbar-color is set, so those apply only where WebKit's don't exist.
+   */
+  @supports not selector(::-webkit-scrollbar) {
+    .scrollbar-soft {
+      scrollbar-width: thin;
+      scrollbar-color: hsl(var(--scrollbar-thumb)) hsl(var(--scrollbar-track));
+    }
+  }
+
+  /* Forced colours keep the system scrollbar. */
+  @media (forced-colors: none) {
+    .scrollbar-soft::-webkit-scrollbar {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: hsl(var(--scrollbar-track));
+      box-shadow: inset 0 0 0 1px hsl(var(--scrollbar-edge));
+    }
+
+    .scrollbar-soft::-webkit-scrollbar-track:vertical {
+      background: linear-gradient(
+          90deg,
+          transparent 6px,
+          hsl(var(--scrollbar-groove) / 0.55) 6px 8px,
+          transparent 8px
+        )
+        center / 100% calc(100% - 4px) no-repeat;
+    }
+
+    /* The transparent border keeps the full 14px as a drag target. */
+    .scrollbar-soft::-webkit-scrollbar-thumb {
+      border: 4px solid transparent;
+      border-radius: 9999px;
+      background: hsl(var(--scrollbar-thumb)) padding-box;
+    }
+
+    .scrollbar-soft::-webkit-scrollbar-thumb:hover,
+    .scrollbar-soft::-webkit-scrollbar-thumb:active {
+      background: hsl(var(--scrollbar-thumb-hover)) padding-box;
+    }
+
+    /* The end buttons still scroll; each is drawn as a dot. */
+    .scrollbar-soft::-webkit-scrollbar-button:single-button {
+      display: block;
+      width: 14px;
+      height: 14px;
+      background: radial-gradient(circle, hsl(var(--scrollbar-dot)) 0 3px, transparent 3.5px);
+    }
+
+    .scrollbar-soft::-webkit-scrollbar-button:double-button {
+      display: none;
+    }
+
+    .scrollbar-soft::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+  }
 }
 
 @layer utilities {

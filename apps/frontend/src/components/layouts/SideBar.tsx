@@ -5,6 +5,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogoutButton } from "@/components/auth/LogoutButton";
 import { UnreadBadge } from "@/components/messages/UnreadBadge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useSessionView } from "@/lib/session/use-session-view";
 import { useAuthUser } from "@/components/auth/hooks/auth.hook";
 import { getNavItemsForRole, isActive } from "./nav-items";
@@ -48,46 +54,57 @@ export function SideBar({
         className,
       )}
     >
-      <div className="flex flex-1 flex-col overflow-y-auto scrollbar-scroball">
-        <nav aria-label="Dashboard" className="flex flex-1 flex-col gap-1 p-2">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = isActive(pathname, item, navItems);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onClose}
-                aria-current={active ? "page" : undefined}
-                className={navItemClass(active)}
-              >
-                <Icon className={navIconClass(active)} aria-hidden="true" />
-                <span className="md:hidden lg:block">{item.label}</span>
-                <span className="absolute left-14 z-50 hidden whitespace-nowrap rounded bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md md:group-hover:block lg:group-hover:hidden">
-                  {item.label}
-                </span>
-                {item.badge === "messages" && user?.uid && (
-                  <UnreadBadge userId={user.uid} />
-                )}
-                {item.badge === "notifications" && notificationCount > 0 && (
-                  <span
-                    className={cn(
-                      "ml-auto flex min-w-[18px] shrink-0 items-center justify-center rounded-full bg-info px-1.5 text-xs font-bold text-info-foreground",
-                      // The 64px md rail has no room beside the icon: pin a small badge to its corner.
-                      "md:absolute md:right-0.5 md:top-0.5 md:ml-0 md:h-4 md:min-w-4 md:px-1 md:text-[10px] md:leading-none",
-                      "lg:static lg:ml-auto lg:h-auto lg:min-w-[18px] lg:px-1.5 lg:text-xs lg:leading-normal",
-                    )}
+      <div className="flex flex-1 flex-col overflow-y-auto scrollbar-soft">
+        <TooltipProvider delayDuration={0}>
+          <nav aria-label="Dashboard" className="flex flex-1 flex-col gap-1 p-2">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(pathname, item, navItems);
+              return (
+                <Tooltip key={item.href}>
+                  {/* The link text already names it: don't announce the label twice. */}
+                  <TooltipTrigger asChild aria-describedby={undefined}>
+                    <Link
+                      href={item.href}
+                      onClick={onClose}
+                      aria-current={active ? "page" : undefined}
+                      className={navItemClass(active)}
+                    >
+                      <Icon className={navIconClass(active)} aria-hidden="true" />
+                      {/* On the icon-only md rail the label stays readable to screen readers. */}
+                      <span className="md:sr-only lg:not-sr-only">{item.label}</span>
+                      {item.badge === "messages" && user?.uid && (
+                        <UnreadBadge userId={user.uid} />
+                      )}
+                      {item.badge === "notifications" && notificationCount > 0 && (
+                        <span
+                          className={cn(
+                            "ml-auto flex min-w-[18px] shrink-0 items-center justify-center rounded-full bg-info px-1.5 text-xs font-bold text-info-foreground",
+                            // The 64px md rail has no room beside the icon: pin a small badge to its corner.
+                            "md:absolute md:right-0.5 md:top-0.5 md:ml-0 md:h-4 md:min-w-4 md:px-1 md:text-[10px] md:leading-none",
+                            "lg:static lg:ml-auto lg:h-auto lg:min-w-[18px] lg:px-1.5 lg:text-xs lg:leading-normal",
+                          )}
+                        >
+                          <span aria-hidden="true">{notificationCount}</span>
+                          <span className="sr-only">
+                            {notificationCount} unread notifications
+                          </span>
+                        </span>
+                      )}
+                    </Link>
+                  </TooltipTrigger>
+                  {/* Portalled, or the scrolling rail would clip it. Only the icon-only md rail needs it. */}
+                  <TooltipContent
+                    side="right"
+                    className="hidden whitespace-nowrap bg-popover px-2 py-1 text-popover-foreground shadow-md md:block lg:hidden"
                   >
-                    <span aria-hidden="true">{notificationCount}</span>
-                    <span className="sr-only">
-                      {notificationCount} unread notifications
-                    </span>
-                  </span>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
+                    {item.label}
+                  </TooltipContent>
+                </Tooltip>
+              );
+            })}
+          </nav>
+        </TooltipProvider>
       </div>
 
       <div className="mt-auto w-full px-2 pb-4 pt-4 lg:px-4">
