@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    # The root covers every pnpm workspace package: they share pnpm-lock.yaml.
+    directory: /
+    schedule:
+      interval: weekly
+    # pnpm refuses packages published less than a day ago, so a fresher update
+    # fails CI. Cooldown doesn't apply to security updates: merge those only
+    # once CI is green.
+    cooldown:
+      default-days: 3
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
