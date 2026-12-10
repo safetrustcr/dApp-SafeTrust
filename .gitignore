@@ -51,3 +51,6 @@ mcp/.env.*
 
 # pnpm workspace: npm lockfiles are never used
 package-lock.json
+
+# Backend start timings, rewritten by infra/backend/bin/start on every run
+infra/backend/tests/results/
