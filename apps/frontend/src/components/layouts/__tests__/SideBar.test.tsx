@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, cleanup } from "@testing-library/react";
+import { act, render, screen, cleanup, within } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { SideBar } from "../SideBar";
 import type { SessionView } from "@/lib/session/use-session-view";
@@ -101,5 +101,29 @@ describe("SideBar component role-based navigation", () => {
 
     expect(screen.getByRole("link", { name: /Users/ })).toBeDefined();
     expect(screen.getByRole("link", { name: /Escrow Dashboard/ })).toBeDefined();
+  });
+
+  it("shows a focused link's tooltip outside the scrolling rail", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    render(<SideBar variant="permanent" />);
+
+    const link = screen.getByRole("link", { name: "Rent" });
+    act(() => link.focus());
+
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toBe("Rent");
+    const nav = screen.getByRole("navigation", { name: "Dashboard" });
+    expect(within(nav).queryByRole("tooltip")).toBeNull();
+    // The link keeps its own name, and the tooltip doesn't repeat it.
+    expect(link.textContent).toBe("Rent");
+    expect(link.hasAttribute("aria-describedby")).toBe(false);
+    vi.unstubAllGlobals();
   });
 });
