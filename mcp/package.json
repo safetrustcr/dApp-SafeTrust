@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@safetrust/api": "workspace:*",
-    "@types/node": "^20.0.0",
+    "@types/node": "^26.6.11",
     "express": "^4.22.2",
     "firebase-admin": "^14.5.1",
     "tsx": "^4.23.15",
