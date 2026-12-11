@@ -21,6 +21,14 @@ array_relationships:
           schema: hotel_industry
         columns:
           - owner_user_id
+  - name: reservations
+    using:
+      foreign_key_constraint_on:
+        table:
+          name: reservations
+          schema: hotel_industry
+        columns:
+          - guest_user_id
   - name: wallets
     using:
       foreign_key_constraint_on:

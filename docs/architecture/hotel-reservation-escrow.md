@@ -1,8 +1,7 @@
 # Hotel reservation escrow
 
 Hotel payments use the consolidated booking orchestrator and escrow lifecycle.
-The booking ID is `hotel_industry.reservations.id`, not a hotel ID, room ID, or
-its optional `reservation_id` reference. Create and save the reservation before
+The booking ID is `hotel_industry.reservations.id`, not a hotel or room ID. Create and save the reservation before
 opening `/escrow/<reservation-id>/escrow/create?kind=hotel-room`.
 
 The authenticated API reads the saved reservation, guest wallet, hotel owner,

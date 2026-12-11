@@ -68,3 +68,11 @@ select_permissions:
         room:
           is_available:
             _eq: true
+  # Public listing fields, for signed-out visitors.
+  - role: anonymous
+    permission:
+      columns: [id, room_id, image_url]
+      filter:
+        room:
+          is_available:
+            _eq: true

@@ -13,7 +13,7 @@ assert_success() {
   local expected="$2"
   local output=""
   local code=0
-  output=$($BIN $input 2>&1) || code=$?
+  output=$("$BIN" $input 2>&1) || code=$?
   if [[ "$code" -eq 0 && "$output" == "$expected" ]]; then
     echo "PASS: '$input' -> '$output'"
     pass_count=$((pass_count + 1))
@@ -28,7 +28,7 @@ assert_exit2() {
   local err_substr="$2"
   local output=""
   local code=0
-  output=$($BIN $input 2>&1) || code=$?
+  output=$("$BIN" $input 2>&1) || code=$?
   if [[ "$code" -eq 2 && "$output" == *"$err_substr"* ]]; then
     echo "PASS (exit 2): '$input' -> matched '$err_substr'"
     pass_count=$((pass_count + 1))

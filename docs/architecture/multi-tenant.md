@@ -30,7 +30,7 @@ graph TD
     HI["Hasura source: hotel_industry\nhospitality metadata"]
     DB["One PostgreSQL database\nPG_DATABASE_URL"]
     Public["PostgreSQL schema: public\nusers · escrows · apartments"]
-    Hotel["PostgreSQL schema: hotel_industry\nusers · hotels · rooms · room_types\nreservations · escrow_transactions\nescrow_transaction_users · users_wallets\nroom_images · pricing_rules"]
+    Hotel["PostgreSQL schema: hotel_industry\nusers · hotels · rooms · room_types\nreservations · escrow_transactions\nusers_wallets · room_images · hotel_images\nhotel_staff_memberships"]
 
     API -->|"X-Tenant-ID selects source"| Hasura
     Hasura --> ST
@@ -80,8 +80,8 @@ Each tenant directory declares exactly **one** Hasura source, named after the
 tenant, and tracks only that tenant's own schema. `tenants/safetrust` never
 declares a `hotel_industry` source and vice versa — declaring the same source
 twice from two tenant trees is what caused the original contradiction, since
-`bin/start` builds and applies each tenant's metadata independently
-(`metadata/build-metadata.sh` + `metadata/deploy-tenant.sh` per tenant name).
+`bin/start` builds each tenant's metadata and applies it together
+(`metadata/build-metadata.sh` and `metadata/setup-tenant.sh`).
 
 The `bin/start` script runs migrations per tenant first, then metadata
 deploy. `bin/start hotel_industry` alone completes cleanly on an empty
@@ -128,8 +128,6 @@ table it tracks (`infra/backend/metadata/tenants/hotel_industry/databases/tables
 | `reservations` | `reservations`, `reservations_by_pk`, ... | unique name |
 | `users_wallets` | `users_wallets`, `users_wallets_by_pk`, ... | unique name (distinct from safetrust's `user_wallets`) |
 | `room_images` | `room_images`, `room_images_by_pk`, ... | unique name |
-| `pricing_rules` | `pricing_rules`, `pricing_rules_by_pk`, ... | unique name |
-| `escrow_transaction_users` | `escrow_transaction_users`, ... | unique name |
 | `users` | **`hotel_users`**, `hotel_users_by_pk`, `insert_hotel_users_one`, ... | prefixed — collides with `safetrust.users` |
 | `escrow_transactions` | **`hotel_escrow_transactions`**, `hotel_escrow_transactions_by_pk`, ... | prefixed — collides with `safetrust.escrow_transactions` |
 
@@ -210,7 +208,8 @@ pnpm --filter @safetrust/api exec tsx scripts/sync-hasura-claims.ts
 | `hotel_manager` | `owner.firebase_uid = X-Hasura-User-Id` **and** `owner.role = MANAGER` | through `hotel` → `owner` with the same rule |
 | `hotel_staff` | only hotels assigned through `hotel_staff_memberships` | through the assigned hotel; read-only |
 | `admin` | all rows | all rows |
-| `guest`, `host` (SafeTrust) | no access — root fields not exposed | no access |
+| `guest` | all rows (public listings) | available rooms; own reservations; no escrow transactions |
+| `host`, `anonymous` (signed out) | public listing fields, all rows | available rooms (listing fields); no reservations or escrow transactions |
 
 All hotel tables are read-only for clients; writes go through `apps/api`.
 
@@ -232,6 +231,6 @@ infra/backend/tests/hotel-permissions.sh
 
 The script creates two throwaway managers with one hotel each, impersonates
 roles through the admin secret, checks manager isolation, cross-manager
-`hotels_by_pk`, scoped aggregates, SafeTrust roles being denied and admin
-visibility, then removes its fixtures. Run it whenever hotel metadata
+`hotels_by_pk`, scoped aggregates, public listings with private fields denied,
+and admin visibility, then removes its fixtures. Run it whenever hotel metadata
 permissions change.

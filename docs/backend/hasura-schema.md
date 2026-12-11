@@ -52,8 +52,8 @@ prefixed root field to avoid colliding with safetrust's own `users` and
 | `hotel_industry.room_images` | Room photo references |
 | `hotel_industry.reservations` | Booking records |
 | `hotel_industry.escrow_transactions` | Escrow records for hotel bookings |
-| `hotel_industry.escrow_transaction_users` | User associations per escrow |
-| `hotel_industry.pricing_rules` | Dynamic pricing rules |
+| `hotel_industry.hotel_images` | Hotel photo references |
+| `hotel_industry.hotel_staff_memberships` | Hotels each staff user may view |
 | `hotel_industry.users_wallets` | Tenant-scoped wallet records |
 
 ## Event triggers

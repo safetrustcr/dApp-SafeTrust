@@ -2,10 +2,9 @@
 
 Hasura exposes `safetrust` (core platform) and `hotel_industry`
 (hospitality vertical) as separate sources and tenant identifiers. Both sources
-connect to the same PostgreSQL database through `PG_DATABASE_URL`; their names
-are not PostgreSQL schemas. Most tables, including `public.escrows` and the
-hotel tables, are in the `public` schema. Only
-`hotel_industry.pricing_rules` uses the `hotel_industry` schema.
+connect to the same PostgreSQL database through `PG_DATABASE_URL`. `safetrust`
+tables, including `public.escrows`, are in the `public` schema; hotel tables
+are in the `hotel_industry` schema.
 
 ## Core entity relationships
 

@@ -109,3 +109,16 @@ select_permissions:
         - created_at
         - updated_at
       filter: {}
+  # Public listing fields, for hosts and signed-out visitors.
+  - role: host
+    permission:
+      columns: [room_id, hotel_id, room_number, room_type_id, price_night, capacity, is_available, created_at]
+      filter:
+        is_available:
+          _eq: true
+  - role: anonymous
+    permission:
+      columns: [room_id, hotel_id, room_number, room_type_id, price_night, capacity, is_available, created_at]
+      filter:
+        is_available:
+          _eq: true

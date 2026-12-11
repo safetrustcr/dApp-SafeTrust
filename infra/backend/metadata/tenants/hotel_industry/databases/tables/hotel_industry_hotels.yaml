@@ -108,3 +108,12 @@ select_permissions:
         - created_at
         - updated_at
       filter: {}
+  # Public listing fields, for hosts and signed-out visitors.
+  - role: host
+    permission:
+      columns: [id, name, description, address, location_area, coordinates, created_at]
+      filter: {}
+  - role: anonymous
+    permission:
+      columns: [id, name, description, address, location_area, coordinates, created_at]
+      filter: {}

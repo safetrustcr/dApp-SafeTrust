@@ -23,9 +23,7 @@ export const GET_HOTEL_ROOMS = gql`
 
 // ── Listing feed (issue #521) ──────────────────────────────────────────────
 // Selects only the fields in docs/frontend-migration/listing-fields.md.
-// Rooted at `rooms` because `hotels → rooms` is declared as an object
-// relationship on a non-unique FK (see public_hotels.yaml); `rooms.hotel` is
-// the safe FK direction. One listing card per room, priced per night.
+// Rooted at `rooms`: one listing card per room, priced per night.
 
 export const GET_HOTEL_LISTINGS = gql`
   query GetHotelListings($limit: Int!, $offset: Int!) {

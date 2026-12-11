@@ -91,6 +91,17 @@ GUEST_IDS=$(gql guest "$UID_A" 'query ($ids: [uuid!]!) { hotels(where: { id: { _
 EXPECTED_GUEST_IDS=$(printf '%s\n' "$HOTEL_A" "$HOTEL_B" | sort | paste -sd, -)
 [[ "$GUEST_IDS" == "$EXPECTED_GUEST_IDS" ]] && pass "guest can browse public hotels" || fail "guest cannot browse both public hotels: $GUEST_IDS"
 
+echo "▶ Public listings for hosts and signed-out visitors"
+for ROLE in host anonymous; do
+  LISTED=$(gql "$ROLE" "" 'query ($ids: [uuid!]!) { hotels(where: { id: { _in: $ids } }) { id name address coordinates rooms { room_id price_night room_type { name } images { image_url } } images { image_url } } }' \
+    "$(jq -nc --arg a "$HOTEL_A" --arg b "$HOTEL_B" '{ids: [$a, $b]}')" | jq -r '.data.hotels | length')
+  [[ "$LISTED" == "2" ]] && pass "$ROLE can browse public hotels" || fail "$ROLE saw $LISTED of 2 hotels"
+  for PRIVATE in 'hotels { owner_user_id }' 'hotels { owner { email } }' 'reservations { id }' 'hotel_users { email }' 'hotel_escrow_transactions { id }'; do
+    DENIED=$(gql "$ROLE" "" "{ $PRIVATE }" | jq -r '.errors[0].extensions.code // "allowed"')
+    [[ "$DENIED" == "validation-failed" ]] && pass "$ROLE cannot read $PRIVATE" || fail "$ROLE query $PRIVATE: $DENIED"
+  done
+done
+
 echo "▶ Unknown user with the manager role"
 NONE=$(gql hotel_manager "not-a-hotel-user-$RUN" '{ hotels { id } }' | jq -r '.data.hotels | length')
 [[ "$NONE" == "0" ]] && pass "manager role without a hotel_users row sees nothing" || fail "saw $NONE hotels"

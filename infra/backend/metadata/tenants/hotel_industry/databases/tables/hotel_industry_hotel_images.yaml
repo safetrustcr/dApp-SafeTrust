@@ -44,3 +44,12 @@ select_permissions:
     permission:
       columns: [id, hotel_id, image_url, position, uploaded_at]
       filter: {}
+  # Public listing fields, for hosts and signed-out visitors.
+  - role: host
+    permission:
+      columns: [id, hotel_id, image_url, position]
+      filter: {}
+  - role: anonymous
+    permission:
+      columns: [id, hotel_id, image_url, position]
+      filter: {}

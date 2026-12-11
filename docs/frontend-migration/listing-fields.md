@@ -22,7 +22,7 @@ Rules that apply to every row:
 | `addressLine` | `apartments.address` JSONB → `[street, neighborhood, city]` joined, `country` as fallback | `hotels.address` (`varchar NOT NULL`) | required, adapter throws |
 | `price.amount` | `apartments.price` (`numeric`) — raw value, never divided | `rooms.price_night` (`numeric`) — cheapest/own room price, raw value | required, adapter throws (never `0`) |
 | `price.unit` | `'month'` — data contract: `NewApartmentForm` labels the field "Monthly Price (USD)", every existing card renders `/mo`, escrow books monthly rent. There is no unit column; the table's contract is monthly. | `'night'` — data contract: the column is literally named `price_night` | required (`'month'` / `'night'` from the contract above) |
-| `price.currency` | `USD` — contract constant: there is no per-row currency column, the create form labels amounts USD, dashboard panels format USD, `pricing_rules` uses `'USD'`. Never converted. | same | `USD` |
+| `price.currency` | `USD` — contract constant: there is no per-row currency column, the create form labels amounts USD, dashboard panels format USD. Never converted. | same | `USD` |
 | `deposit` | `apartments.warranty_deposit` (`numeric`, `NOT NULL CHECK > 0`) | **no source** — hotels/rooms have no deposit column | `undefined` → hidden |
 | `coordinates` | `apartments.coordinates` (`point`, implicit scalar → string `"(lat,lng)"`; the dApp writes `` `(${lat},${lng})` `` in `NewApartmentForm`, so first = lat, second = lng) | `hotels.coordinates` (`geometry(Point,4326)` → GeoJSON `{"type":"Point","coordinates":[lng,lat]}`) | `undefined` → map hidden; no default coordinates |
 | `province` | `address.province` / `address.state` JSONB keys **if** a writer included them. The current form writes `street/neighborhood/city/country` only, so this is normally `undefined`. | **no source** — `hotels.address` is free text and `location_area` is a zone ("Sabana"), not a province. No guessing from comma-splitting. | `undefined` → hidden |
@@ -33,15 +33,9 @@ Rules that apply to every row:
 
 ## Why the hotel feed roots at `rooms`
 
-`infra/backend/metadata/tenants/hotel_industry/databases/tables/public_hotels.yaml`
-declares `hotels → rooms` as an **object** relationship using
-`foreign_key_constraint_on: { table: rooms, columns: [hotel_id] }` — a one-to-many
-FK declared as many-to-one. The inverse direction (`rooms.hotel`, used by the
-existing `GET_HOTEL_ROOMS`) is a normal object relationship on the FK's own
-column and is safe to query. Until the metadata is corrected and verified
-against a live Hasura, `GET_HOTEL_LISTINGS` roots at `rooms` and joins `hotel`,
-which also gives every card a guaranteed price source (`price_night NOT NULL`)
-and a unique listing id (`rooms.id`, which the matrix explicitly allows).
+The feed lists rooms, so `GET_HOTEL_LISTINGS` roots at `rooms` and joins `hotel`.
+This gives every card a guaranteed price (`price_night NOT NULL`) and a unique
+listing id (`rooms.room_id`).
 
 Consequence: one listing card per room, titled by its hotel. A hotel without
 rooms cannot appear (it would have no price), which is honest rather than

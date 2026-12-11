@@ -18,15 +18,6 @@ object_relationships:
   - name: reservation
     using:
       foreign_key_constraint_on: reservation_id
-array_relationships:
-  - name: users
-    using:
-      foreign_key_constraint_on:
-        table:
-          name: escrow_transaction_users
-          schema: hotel_industry
-        columns:
-          - escrow_transaction_id
 # Scoped through reservation → room → hotel → owner.
 select_permissions:
   - role: hotel_manager
@@ -37,11 +28,7 @@ select_permissions:
         - contract_id
         - escrow_status
         - signer_address
-        - transaction_type
         - escrow_transaction_type
-        - http_status_code
-        - escrow_payload
-        - fund_payload
         - created_at
         - updated_at
       filter:
@@ -63,11 +50,7 @@ select_permissions:
         - contract_id
         - escrow_status
         - signer_address
-        - transaction_type
         - escrow_transaction_type
-        - http_status_code
-        - escrow_payload
-        - fund_payload
         - created_at
         - updated_at
       filter:
@@ -89,7 +72,6 @@ select_permissions:
         - reservation_id
         - contract_id
         - escrow_status
-        - transaction_type
         - escrow_transaction_type
         - created_at
         - updated_at

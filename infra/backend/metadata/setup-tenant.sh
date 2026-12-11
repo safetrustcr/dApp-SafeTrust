@@ -3,7 +3,7 @@ set -eo pipefail
 
 # ─────────────────────────────────────────────
 # setup-tenant.sh
-# Runs build-metadata.sh then deploy-tenant.sh
+# Runs build-metadata.sh then hasura metadata apply
 # for one or all tenants in a single command.
 #
 # Usage:
