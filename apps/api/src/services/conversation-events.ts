@@ -1,4 +1,5 @@
 import { hasuraRequest } from './hasura.js';
+import { getHotelReservation, reservationIdOf } from './hotel-reservation-escrow.js';
 import { notifyUser } from './push-notifications.js';
 
 export type EscrowLifecycleEvent = {
@@ -25,6 +26,8 @@ type LifecycleContext = {
   asset?: string | null;
   /** The reason a party gave when opening a dispute (dispute events only). */
   reason?: string | null;
+  /** A hotel booking is paid in full, so its messages say "payment". */
+  hotel?: boolean;
 };
 
 export function buildEventKey(contractId: string, eventType: EscrowLifecycleEvent['event_type']): string {
@@ -34,19 +37,20 @@ export function buildEventKey(contractId: string, eventType: EscrowLifecycleEven
 export function buildLifecycleEvent(context: LifecycleContext): EscrowLifecycleEvent | null {
   let event_type: EscrowLifecycleEvent['event_type'];
   let body: string;
+  const money = context.hotel ? 'payment' : 'deposit';
 
   if (context.toStatus === 'created' || context.action === 'initialize') {
     event_type = 'escrow_created';
-    body = `Escrow created for ${context.apartmentName || 'the apartment'}. Waiting for the deposit.`;
+    body = `Escrow created for ${context.apartmentName || 'the apartment'}. Waiting for the ${money}.`;
   } else if (context.action === 'mark_milestone_completed') {
     event_type = 'milestone_completed';
     body = 'The host marked the stay as completed. Guest: review and approve.';
   } else if (context.action === 'approve_milestone' || context.toStatus === 'milestone_approved') {
     event_type = 'milestone_approved';
-    body = 'The guest approved the milestone. The deposit can now be released.';
+    body = `The guest approved the ${context.hotel ? 'stay' : 'milestone'}. The ${money} can now be released.`;
   } else if (context.action === 'release_funds' || (context.toStatus === 'completed' && context.fromStatus === 'milestone_approved')) {
     event_type = 'funds_released';
-    body = 'The deposit was released to the host.';
+    body = `The ${money} was released to the host.`;
   } else if (context.action === 'dispute' || context.toStatus === 'disputed') {
     event_type = 'dispute_opened';
     const reason = context.reason?.trim();
@@ -58,7 +62,7 @@ export function buildLifecycleEvent(context: LifecycleContext): EscrowLifecycleE
     body = 'The dispute was resolved.';
   } else if (context.action === 'fund' || context.toStatus === 'funded') {
     event_type = 'escrow_funded';
-    body = `Deposit of ${context.amount ?? 'the confirmed amount'} ${context.asset || 'USDC'} is locked in escrow on Stellar Testnet.`;
+    body = `${context.hotel ? 'Payment' : 'Deposit'} of ${context.amount ?? 'the confirmed amount'} ${context.asset || 'USDC'} is locked in escrow on Stellar Testnet.`;
   } else {
     return null;
   }
@@ -74,7 +78,10 @@ type ApartmentParticipants = {
   user_wallets: { user_id: string }[];
 };
 
-/** Reuses a host/guest thread and links it to the escrow. */
+/**
+ * Reuses a host/guest thread and links it to the escrow. `escrowId` is a
+ * trustless_work_escrows id, which is what conversations.escrow_id references.
+ */
 export async function ensureEscrowConversation(params: {
   apartmentId: string;
   senderAddress: string;
@@ -119,14 +126,58 @@ export async function ensureEscrowConversation(params: {
   return { id: data.insert_conversations_one.id, apartmentName: apartment.name };
 }
 
+/**
+ * Opens (or finds) the thread between a hotel's owner and the guest of one
+ * reservation. A missing account or a failed lookup only costs the chat
+ * message: it must never stop a payment from being recorded.
+ */
+async function ensureHotelConversation(reservationId: string, escrowId: string): Promise<string | null> {
+  try {
+    const reservation = await getHotelReservation(reservationId);
+    const hostId = reservation.room?.hotel.owner.firebase_uid;
+    const guestId = reservation.guest?.firebase_uid;
+    if (!hostId || !guestId || hostId === guestId) {
+      console.warn(`[escrow/events] skipped conversation link: no host or guest account for reservation ${reservationId}`);
+      return null;
+    }
+    const data = await hasuraRequest<{ insert_conversations_one: { id: string } | null }>(
+      `mutation UpsertHotelConversation($object: conversations_insert_input!) {
+        insert_conversations_one(
+          object: $object
+          on_conflict: { constraint: conversations_hotel_reservation_key, update_columns: [escrow_id] }
+        ) { id }
+      }`,
+      {
+        object: {
+          hotel_reservation_id: reservationId,
+          host_id: hostId,
+          guest_id: guestId,
+          escrow_id: escrowId,
+          status: 'active',
+          tenant_id: 'safetrust',
+        },
+      },
+    );
+    return data.insert_conversations_one?.id ?? null;
+  } catch (error) {
+    console.warn(`[escrow/events] could not link a conversation to reservation ${reservationId}:`, error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+/** The reservation behind a hotel escrow, or null for an apartment's. */
+const hotelReservationIdOf = (escrow: { engagement_id?: string | null } | undefined) =>
+  escrow?.engagement_id ? reservationIdOf(escrow.engagement_id) : null;
+
 export async function getEscrowConversationId(contractId: string): Promise<string | null> {
-  const data = await hasuraRequest<{ escrows: { id: string }[] }>(
+  const data = await hasuraRequest<{ escrows: { engagement_id: string }[]; trustlessWorkEscrows: { id: string }[] }>(
     `query EscrowIdForConversation($contractId: String!) {
-      escrows(where: { contract_id: { _eq: $contractId } }, limit: 1) { id }
+      escrows(where: { contract_id: { _eq: $contractId } }, limit: 1) { engagement_id }
+      trustlessWorkEscrows(where: { contractId: { _eq: $contractId } }, limit: 1) { id }
     }`,
     { contractId },
   );
-  const escrowId = data.escrows[0]?.id;
+  const escrowId = data.trustlessWorkEscrows[0]?.id;
   if (!escrowId) {
     console.warn(`[escrow/events] skipped lifecycle event: escrow record missing for ${contractId}`);
     return null;
@@ -137,7 +188,9 @@ export async function getEscrowConversationId(contractId: string): Promise<strin
     }`,
     { escrowId },
   );
-  const conversationId = conversations.conversations[0]?.id;
+  const reservationId = hotelReservationIdOf(data.escrows[0]);
+  const conversationId = conversations.conversations[0]?.id
+    ?? (reservationId ? await ensureHotelConversation(reservationId, escrowId) : null);
   if (!conversationId) {
     console.warn(`[escrow/events] skipped lifecycle event: no conversation linked to escrow ${contractId}`);
     return null;
@@ -154,22 +207,30 @@ export async function prepareEscrowLifecycleMessage(contextInput: LifecycleConte
 
   if (context.action === 'initialize' || context.toStatus === 'created') {
     const data = await hasuraRequest<{
-      escrows: { id: string; apartment_id: string | null; sender_address: string | null; amount: string | number; apartment: { name: string } | null }[];
+      escrows: { engagement_id: string; apartment_id: string | null; sender_address: string | null; amount: string | number; apartment: { name: string } | null }[];
+      trustlessWorkEscrows: { id: string }[];
     }>(
       `query EscrowForCreatedEvent($contractId: String!) {
         escrows(where: { contract_id: { _eq: $contractId } }, limit: 1) {
-          id apartment_id sender_address amount apartment { name }
+          engagement_id apartment_id sender_address amount apartment { name }
         }
+        trustlessWorkEscrows(where: { contractId: { _eq: $contractId } }, limit: 1) { id }
       }`,
       { contractId: context.contractId },
     );
     const escrow = data.escrows[0];
+    const escrowId = data.trustlessWorkEscrows[0]?.id;
     if (escrow) context = { ...context, amount: context.amount ?? escrow.amount, apartmentName: escrow.apartment?.name ?? context.apartmentName };
-    if (escrow?.apartment_id && escrow.sender_address) {
+    const reservationId = hotelReservationIdOf(escrow);
+    if (escrowId && reservationId) {
+      const conversationId = await ensureHotelConversation(reservationId, escrowId);
+      const created = buildLifecycleEvent({ ...context, hotel: true, apartmentName: 'the hotel booking' });
+      if (conversationId && created) return { conversationId, event: created };
+    } else if (escrowId && escrow?.apartment_id && escrow.sender_address) {
       const conversation = await ensureEscrowConversation({
         apartmentId: escrow.apartment_id,
         senderAddress: escrow.sender_address,
-        escrowId: escrow.id,
+        escrowId,
       });
       if (conversation) {
         const created = buildLifecycleEvent(context);
@@ -182,9 +243,9 @@ export async function prepareEscrowLifecycleMessage(contextInput: LifecycleConte
 
   const [conversationId, escrowData, trustlessData] = await Promise.all([
     getEscrowConversationId(context.contractId),
-    hasuraRequest<{ escrows: { amount: string | number }[] }>(
+    hasuraRequest<{ escrows: { amount: string | number; engagement_id: string }[] }>(
       `query EscrowEventAmount($contractId: String!) {
-        escrows(where: { contract_id: { _eq: $contractId } }, limit: 1) { amount }
+        escrows(where: { contract_id: { _eq: $contractId } }, limit: 1) { amount engagement_id }
       }`,
       { contractId: context.contractId },
     ),
@@ -198,6 +259,7 @@ export async function prepareEscrowLifecycleMessage(contextInput: LifecycleConte
   context = {
     ...context,
     amount: context.amount ?? escrowData.escrows[0]?.amount,
+    hotel: hotelReservationIdOf(escrowData.escrows[0]) !== null,
     asset: context.asset ?? trustlessData.trustlessWorkEscrows[0]?.assetCode,
   };
   const event = buildLifecycleEvent(context);

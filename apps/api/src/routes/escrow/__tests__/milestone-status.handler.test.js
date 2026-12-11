@@ -42,6 +42,18 @@ describe('milestoneStatusHandler', () => {
     expect(mockBuildEscrowAction).not.toHaveBeenCalled();
   });
 
+  it('keeps the stay open the evening before check-out in Costa Rica', async () => {
+    vi.useFakeTimers({ now: new Date('2026-08-03T00:30:00Z'), toFake: ['Date'] });
+    mockGetHotelReservation.mockResolvedValueOnce({ check_out: '2026-08-03T00:00:00+00:00' });
+
+    const next = mockNext();
+    await milestoneStatusHandler(authedReq({ engagementId: 'hotel:res-123' }), mockRes(), next);
+    vi.useRealTimers();
+
+    expect(next.error).toMatchObject({ status: 409, code: STAY_NOT_FINISHED });
+    expect(mockBuildEscrowAction).not.toHaveBeenCalled();
+  });
+
   it('allows hotel milestone after check-out', async () => {
     const pastCheckOut = new Date(Date.now() - 86400000).toISOString();
     mockGetHotelReservation.mockResolvedValueOnce({ check_out: pastCheckOut });

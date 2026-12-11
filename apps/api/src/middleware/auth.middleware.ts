@@ -4,6 +4,8 @@ import { getAuth } from 'firebase-admin/auth';
 export type AuthenticatedUser = {
   uid: string;
   email: string | undefined;
+  /** Firebase's email_verified claim; required before matching accounts by email. */
+  email_verified?: boolean;
   role: string;
 };
 
@@ -13,7 +15,7 @@ export interface AuthenticatedRequest extends Request {
 
 /**
  * Verifies the Firebase Bearer token.
- * Sets req.user = { uid, email, role: 'guest' } — role is resolved from the
+ * Sets req.user = { uid, email, email_verified, role: 'guest' } — role is resolved from the
  * DB by the promote-to-host handler or the tenant middleware downstream.
  * The default 'guest' ensures every authenticated request has a typed role.
  */
@@ -51,6 +53,7 @@ export const authenticateFirebase: RequestHandler = async (
     (req as AuthenticatedRequest).user = {
       uid: decoded.uid,
       email: decoded.email,
+      email_verified: decoded.email_verified,
       role: 'guest', // resolved from DB by downstream middleware/handlers
     };
     next();

@@ -7,7 +7,7 @@ describe('routes', () => {
       '/apartment/apartment-uuid',
     );
     expect(routes.bookHotel('hotel-uuid')).toBe('/hotel/hotel-uuid/escrow/create');
-    expect(routes.hotelDetails('hotel-uuid')).toBe('/dashboard/hotel/details?hotelId=hotel-uuid');
+    expect(routes.hotelDetails('hotel-uuid')).toBe('/hotel/hotel-uuid');
   });
 
   it('serializes query parameters only when present', () => {

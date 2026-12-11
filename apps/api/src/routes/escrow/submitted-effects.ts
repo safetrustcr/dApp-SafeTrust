@@ -11,8 +11,7 @@
  * status forward only after ledger confirmation, call it here instead of writing
  * status directly.
  */
-import { syncHotelEscrowTransaction } from '../../services/hotel-reservation-escrow.js';
-import { hasuraRequest } from '../../services/hasura.js';
+import { confirmPaidReservation, syncHotelEscrowTransaction } from '../../services/hotel-reservation-escrow.js';
 import type { PendingAction } from '../../services/pending-actions.js';
 import { setPendingContractId } from '../../services/pending-actions.js';
 import {
@@ -62,34 +61,24 @@ export async function applySubmittedAction(pending: PendingAction, ctx: SubmitCo
       });
       break;
     case 'fund':
-      await dbFundEscrow(contractId, Number(p.amount));
+      await dbFundEscrow(contractId, Number(p.amount), pending.engagement_id, ctx.txHash);
       // Mark hotel reservation as confirmed when escrow is funded
-      if (pending.engagement_id.startsWith('hotel:')) {
-        const reservationId = pending.engagement_id.slice('hotel:'.length);
-        await hasuraRequest(
-          `mutation ConfirmReservation($reservationId: uuid!) {
-            update_reservations(
-              where: { id: { _eq: $reservationId }, reservation_status: { _eq: "PENDING" } }
-              _set: { reservation_status: "CONFIRMED", hold_expires_at: null }
-            ) { affected_rows }
-          }`, { reservationId },
-        );
-      }
+      await confirmPaidReservation(pending.engagement_id);
       break;
     case 'mark_milestone_completed':
-      await dbMarkMilestoneCompleted(contractId, String(p.milestoneId));
+      await dbMarkMilestoneCompleted(contractId, String(p.milestoneId), pending.engagement_id, ctx.txHash);
       break;
     case 'approve_milestone':
-      await dbApproveMilestone(contractId, String(p.milestoneId), String(p.approver));
+      await dbApproveMilestone(contractId, String(p.milestoneId), String(p.approver), pending.engagement_id, ctx.txHash);
       break;
     case 'release_funds':
-      await dbReleaseFunds(contractId, String(p.releaseSigner));
+      await dbReleaseFunds(contractId, String(p.releaseSigner), pending.engagement_id, ctx.txHash);
       break;
     case 'dispute':
       await dbDisputeEscrow(contractId, pending.engagement_id, ctx.txHash, disputeReason(p));
       break;
     case 'resolve_dispute':
-      await dbResolveDispute(contractId);
+      await dbResolveDispute(contractId, pending.engagement_id, ctx.txHash);
       break;
   }
   if (pending.engagement_id.startsWith('hotel:')) {

@@ -1,5 +1,6 @@
 import { hasuraRequest } from './hasura.js';
 import { ApiError } from '../http/api-error.js';
+import { hotelStayEnd } from './hotel-time.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STELLAR = /^G[A-Z2-7]{55}$/;
@@ -13,6 +14,8 @@ export type HotelReservation = {
   check_in: string | null;
   check_out: string | null;
   hold_expires_at: string | null;
+  /** The account that booked; null for bookings made before it was recorded. */
+  guest?: { firebase_uid: string | null } | null;
   room: {
     room_id: string;
     room_number: string;
@@ -42,6 +45,7 @@ export async function getHotelReservation(id: string): Promise<HotelReservation>
     `query HotelReservationEscrow($id: uuid!) {
       reservations_by_pk(id: $id) {
         id wallet_address reservation_status total_amount check_in check_out hold_expires_at
+        guest { firebase_uid }
         room {
           room_id room_number room_images: images { image_url }
           hotel {
@@ -59,22 +63,97 @@ export async function getHotelReservation(id: string): Promise<HotelReservation>
   return data.reservations_by_pk;
 }
 
+const holdExpired = () =>
+  new ApiError(409, 'RESERVATION_HOLD_EXPIRED', 'This reservation hold has expired. Please create a new reservation.');
+
+/** Refuses a booking that is finished, or whose hold on the room has run out. */
+function assertHotelReservationPayable(reservation: HotelReservation): void {
+  if (!['PENDING', 'CONFIRMED'].includes(reservation.reservation_status)) {
+    if (reservation.reservation_status === 'EXPIRED') throw holdExpired();
+    throw new ApiError(409, 'RESERVATION_NOT_PAYABLE', 'This reservation is no longer payable.');
+  }
+  if (reservation.reservation_status === 'PENDING' && reservation.hold_expires_at &&
+      new Date(reservation.hold_expires_at) < new Date()) throw holdExpired();
+}
+
+/** The reservation a `hotel:<id>` engagement pays for; null for an apartment. */
+export const reservationIdOf = (engagementId: string): string | null =>
+  engagementId.startsWith('hotel:') ? engagementId.slice('hotel:'.length) : null;
+
+/** Before building a payment: no point asking a guest to sign one for a lost room. */
+export async function assertHotelEngagementPayable(engagementId: string): Promise<void> {
+  const id = reservationIdOf(engagementId);
+  if (id) assertHotelReservationPayable(await getHotelReservation(id));
+}
+
+/** How long a hold is guaranteed to last once the guest has signed a transaction. */
+const SUBMIT_HOLD_MS = 10 * 60_000;
+
+/**
+ * Right before a hotel transaction goes to the ledger: checks the hold is still
+ * alive and keeps it alive while the transaction settles. Both happen in one
+ * Postgres transaction, so another guest cannot take the room in between.
+ */
+export async function holdRoomForSubmission(engagementId: string, now = new Date()): Promise<void> {
+  const id = reservationIdOf(engagementId);
+  if (!id) return;
+  const data = await hasuraRequest<{ live: { affected_rows: number } }>(
+    `mutation HoldRoomForSubmission($id: uuid!, $now: timestamptz!, $until: timestamptz!) {
+      extended: update_reservations(
+        where: { id: { _eq: $id }, reservation_status: { _eq: "PENDING" }, hold_expires_at: { _gte: $now, _lt: $until } }
+        _set: { hold_expires_at: $until }
+      ) { affected_rows }
+      live: update_reservations(
+        where: { id: { _eq: $id }, reservation_status: { _eq: "PENDING" }, _or: [{ hold_expires_at: { _gte: $now } }, { hold_expires_at: { _is_null: true } }] }
+        _set: { reservation_status: "PENDING" }
+      ) { affected_rows }
+    }`,
+    { id, now: now.toISOString(), until: new Date(now.getTime() + SUBMIT_HOLD_MS).toISOString() },
+  );
+  if (data.live.affected_rows === 0) throw holdExpired();
+}
+
+/**
+ * Confirms a paid booking. A payment can still land after its hold ran out (it
+ * was recovered from the ledger later), so an expired booking is confirmed too
+ * if the room is free. If another guest has it, the booking is marked
+ * REFUND_DUE: the money stays in escrow and the guest must get it back.
+ */
+export async function confirmPaidReservation(engagementId: string): Promise<void> {
+  const id = reservationIdOf(engagementId);
+  if (!id) return;
+  try {
+    await hasuraRequest(
+      `mutation ConfirmReservation($id: uuid!) {
+        update_reservations(
+          where: { id: { _eq: $id }, reservation_status: { _in: ["PENDING", "EXPIRED"] } }
+          _set: { reservation_status: "CONFIRMED", hold_expires_at: null }
+        ) { affected_rows }
+      }`, { id },
+    );
+  } catch (error) {
+    if (!(error instanceof Error) || !/reservations_room_date_overlap/.test(error.message)) throw error;
+    await hasuraRequest(
+      `mutation MarkRefundDue($id: uuid!) {
+        update_reservations(
+          where: { id: { _eq: $id }, reservation_status: { _eq: "EXPIRED" } }
+          _set: { reservation_status: "REFUND_DUE" }
+        ) { affected_rows }
+      }`, { id },
+    );
+    console.error(`[hotel-reservation] ${id} was paid after its room was taken; refund the guest from escrow`);
+  }
+}
+
 export async function getHotelReservationEscrowTerms(id: string, uid: string, senderAddress?: string) {
   const wallets = await getHotelUserWallets(uid);
   const reservation = await getHotelReservation(id);
-  if (!reservation.wallet_address || !wallets.includes(reservation.wallet_address) ||
+  const bookedByAnother = Boolean(reservation.guest) && reservation.guest?.firebase_uid !== uid;
+  if (bookedByAnother || !reservation.wallet_address || !wallets.includes(reservation.wallet_address) ||
       (senderAddress !== undefined && senderAddress !== reservation.wallet_address)) {
     throw new ApiError(403, 'RESERVATION_NOT_YOURS', 'Connect the registered Stellar wallet used for this reservation.');
   }
-  if (!['PENDING', 'CONFIRMED'].includes(reservation.reservation_status)) {
-    throw new ApiError(409, 'RESERVATION_NOT_PAYABLE', 'This reservation is no longer payable.');
-  }
-  // Reject expired holds at deploy time
-  if (reservation.reservation_status === 'PENDING' && reservation.hold_expires_at) {
-    if (new Date(reservation.hold_expires_at) < new Date()) {
-      throw new ApiError(409, 'RESERVATION_HOLD_EXPIRED', 'This reservation hold has expired. Please create a new reservation.');
-    }
-  }
+  assertHotelReservationPayable(reservation);
   const room = reservation.room;
   if (!room) throw new ApiError(409, 'RESERVATION_ROOM_MISSING', 'This reservation has no room.');
   if (room.hotel.owner.firebase_uid === uid) throw new ApiError(409, 'SELF_ESCROW_NOT_ALLOWED', 'You cannot pay a reservation for your own hotel.');
@@ -106,7 +185,8 @@ export function hotelBookingView(reservation: HotelReservation, amount: number, 
     warranty_deposit: amount,
     available_from: reservation.check_in,
     available_until: reservation.check_out,
-    check_out: reservation.check_out,
+    // When the host may mark the stay completed.
+    check_out: reservation.check_out && hotelStayEnd(reservation.check_out).toISOString(),
     owner: { ...room.hotel.owner, user_wallets: [{ wallet_address: receiverAddress }] },
   };
 }

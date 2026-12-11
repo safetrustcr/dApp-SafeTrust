@@ -267,23 +267,10 @@ export async function dbInitializeEscrow(params: InitializeParams): Promise<{ co
 
   if (!params.apartmentId) return null;
 
-  const escrowRecord = await hasuraRequest<{
-    escrows: { id: string }[];
-  }>(
-    `query GetEscrowRecordForConversation($contractId: String!) {
-      escrows(where: { contract_id: { _eq: $contractId } }, limit: 1) { id }
-    }`,
-    { contractId: params.contractId },
-  );
-  const recordId = escrowRecord.escrows[0]?.id;
-  if (!recordId) {
-    console.warn(`[escrow/events] skipped created event: escrow record missing for ${params.contractId}`);
-    return null;
-  }
   const conversation = await ensureEscrowConversation({
     apartmentId: params.apartmentId,
     senderAddress: params.senderAddress,
-    escrowId: recordId,
+    escrowId,
   });
   return conversation
     ? { conversationId: conversation.id, apartmentName: conversation.apartmentName }

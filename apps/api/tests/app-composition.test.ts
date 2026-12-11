@@ -51,7 +51,7 @@ vi.mock('../src/http/error-middleware.js', async (importOriginal) => {
 vi.mock('../src/services/hasura.js', () => ({ hasuraRequest: vi.fn() }));
 
 vi.mock('../src/services/hotels-db.js', () => ({
-  findHotelUserByFirebaseUidOrEmail: vi.fn().mockResolvedValue(null),
+  findHotelUserByFirebaseUid: vi.fn().mockResolvedValue({ id: 'guest-1', role: 'GUEST' }),
   isPlatformAdmin: vi.fn().mockResolvedValue(false),
 }));
 
@@ -112,10 +112,12 @@ beforeEach(() => {
           room_id: ROOM,
           capacity: 4,
           price_night: '100',
+          is_available: true,
           hotel: { owner_user_id: 'owner-1' },
         },
       };
     }
+    if (query.includes('HotelCallerWallets')) return { users_wallets: [{ wallet_address: GUEST }] };
     if (query.includes('insert_reservations_one')) {
       return { insert_reservations_one: { id: 'reservation-1' } };
     }

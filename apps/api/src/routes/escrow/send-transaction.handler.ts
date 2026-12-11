@@ -8,6 +8,7 @@ import {
   isExpired,
   releaseClaim,
 } from '../../services/pending-actions.js';
+import { holdRoomForSubmission } from '../../services/hotel-reservation-escrow.js';
 import { trustlessWorkRequest } from '../../services/trustlesswork.js';
 import { applySubmittedAction } from './submitted-effects.js';
 
@@ -59,6 +60,11 @@ export const sendTransactionHandler = asyncHandler(async (req: AuthedRequest, re
   }
   if (!isSignedBy(signedXdr, pending.signer_address)) {
     throw new ApiError(400, 'MISSING_SIGNATURE', 'The transaction is not signed by the wallet that holds this escrow role.');
+  }
+
+  // Never take a guest's money for a room another guest may already have.
+  if (pending.action === 'initialize' || pending.action === 'fund') {
+    await holdRoomForSubmission(pending.engagement_id);
   }
 
   // Claim before calling Trustless Work: concurrent duplicates can't double-submit.

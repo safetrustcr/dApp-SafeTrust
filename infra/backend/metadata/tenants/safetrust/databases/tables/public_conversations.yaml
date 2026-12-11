@@ -35,6 +35,7 @@ select_permissions:
       columns:
         - id
         - apartment_id
+        - hotel_reservation_id
         - host_id
         - guest_id
         - escrow_id
@@ -60,6 +61,7 @@ select_permissions:
       columns:
         - id
         - apartment_id
+        - hotel_reservation_id
         - host_id
         - guest_id
         - escrow_id

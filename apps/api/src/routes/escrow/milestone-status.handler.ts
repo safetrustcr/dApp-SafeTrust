@@ -5,6 +5,7 @@ import { ApiError } from '../../http/api-error.js';
 import { buildEscrowAction, requireEngagementId } from './build-escrow-action.js';
 import { milestoneIdFor, parseMilestoneIndex } from './milestones.js';
 import { getHotelReservation } from '../../services/hotel-reservation-escrow.js';
+import { hotelStayEnd } from '../../services/hotel-time.js';
 
 export const STAY_NOT_FINISHED = 'STAY_NOT_FINISHED';
 
@@ -29,7 +30,7 @@ export const milestoneStatusHandler = asyncHandler(async (req: AuthedRequest, re
   if (engagementId.startsWith('hotel:')) {
     const reservationId = engagementId.slice('hotel:'.length);
     const reservation = await getHotelReservation(reservationId);
-    if (reservation.check_out && new Date() < new Date(reservation.check_out)) {
+    if (reservation.check_out && new Date() < hotelStayEnd(reservation.check_out)) {
       throw new ApiError(
         409,
         STAY_NOT_FINISHED,

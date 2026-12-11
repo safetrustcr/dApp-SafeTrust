@@ -35,6 +35,7 @@ export interface UpdateHotelDbInput {
   description?: string | null;
   location_area?: string | null;
   coordinates?: GeoJSONPoint | null;
+  owner_user_id?: string;
 }
 
 export interface HotelIndustryUser {
@@ -134,6 +135,7 @@ export async function updateHotel(id: string, input: UpdateHotelDbInput): Promis
   if (input.description !== undefined) setPayload.description = input.description;
   if (input.location_area !== undefined) setPayload.location_area = input.location_area;
   if (input.coordinates !== undefined) setPayload.coordinates = input.coordinates;
+  if (input.owner_user_id !== undefined) setPayload.owner_user_id = input.owner_user_id;
 
   if (input.image_urls !== undefined) {
     // Lock the hotel row before replacing children. Hasura executes this single-source
@@ -273,6 +275,44 @@ export function isForeignKeyViolation(error: unknown): boolean {
     );
   }
   return false;
+}
+
+/**
+ * Resolves the caller's hotel_industry account by firebase_uid only.
+ * Use this for permission checks: a token's email may not be verified, so it
+ * must never grant access to another person's hotel.
+ */
+export async function findHotelUserByFirebaseUid(firebaseUid: string): Promise<HotelIndustryUser | null> {
+  return findHotelUserByFirebaseUidOrEmail(firebaseUid);
+}
+
+/** Whether an id belongs to a hotel manager, the only role that may own a hotel. */
+export async function isHotelManager(id: string): Promise<boolean> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return false;
+  const owner = await hasuraRequest<{ hotel_users_by_pk: { role: string } | null }>(
+    `query HotelOwner($id: uuid!) { hotel_users_by_pk(id: $id) { role } }`, { id },
+  );
+  return owner.hotel_users_by_pk?.role === 'MANAGER';
+}
+
+/**
+ * Whether a guest is paying, or has paid, the current owner: a live hold, or a
+ * confirmed booking whose escrow is not settled. Changing the owner then would
+ * split the booking from the person being paid.
+ */
+export async function hasUnsettledReservations(hotelId: string): Promise<boolean> {
+  const data = await hasuraRequest<{ reservations: Array<{ id: string }> }>(
+    `query UnsettledReservations($hotelId: uuid!, $now: timestamptz!) {
+      reservations(where: {
+        room: { hotel_id: { _eq: $hotelId } }
+        _or: [
+          { reservation_status: { _eq: "PENDING" }, _or: [{ hold_expires_at: { _gte: $now } }, { hold_expires_at: { _is_null: true } }] }
+          { reservation_status: { _eq: "CONFIRMED" }, _not: { escrow_transactions: { escrow_status: { _in: ["completed", "resolved"] } } } }
+        ]
+      }, limit: 1) { id }
+    }`, { hotelId, now: new Date().toISOString() },
+  );
+  return data.reservations.length > 0;
 }
 
 /**

@@ -57,10 +57,15 @@ select_permissions:
           - _or:
               - actor_uid:
                   _eq: X-Hasura-User-Id
+              # A hotel owner signs in as guest and receives the payment.
               - escrow:
-                  sender_wallets:
-                    user_id:
-                      _eq: X-Hasura-User-Id
+                  _or:
+                    - sender_wallets:
+                        user_id:
+                          _eq: X-Hasura-User-Id
+                    - receiver_wallets:
+                        user_id:
+                          _eq: X-Hasura-User-Id
   - role: landlord
     permission:
       columns:
@@ -115,6 +120,10 @@ select_permissions:
                         owner_id:
                           _eq: X-Hasura-User-Id
                     - receiver_wallets:
+                        user_id:
+                          _eq: X-Hasura-User-Id
+                    # A host can also be a hotel guest.
+                    - sender_wallets:
                         user_id:
                           _eq: X-Hasura-User-Id
   - role: mcp_reader

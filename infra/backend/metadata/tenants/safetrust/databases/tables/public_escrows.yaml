@@ -52,18 +52,32 @@ select_permissions:
         - created_at
         - updated_at
       filter:
-        _exists:
-          _table:
-            name: user_wallets
-            schema: public
-          _where:
-            _and:
-              - user_id:
-                  _eq: X-Hasura-User-Id
-              - wallet_address:
-                  _ceq:
-                    - "$"
-                    - sender_address
+        # A hotel owner signs in as guest and receives the payment.
+        _or:
+          - _exists:
+              _table:
+                name: user_wallets
+                schema: public
+              _where:
+                _and:
+                  - user_id:
+                      _eq: X-Hasura-User-Id
+                  - wallet_address:
+                      _ceq:
+                        - "$"
+                        - sender_address
+          - _exists:
+              _table:
+                name: user_wallets
+                schema: public
+              _where:
+                _and:
+                  - user_id:
+                      _eq: X-Hasura-User-Id
+                  - wallet_address:
+                      _ceq:
+                        - "$"
+                        - receiver_address
   - role: host
     permission:
       columns:
@@ -93,6 +107,19 @@ select_permissions:
                       _ceq:
                         - "$"
                         - receiver_address
+          # A host can also be a hotel guest.
+          - _exists:
+              _table:
+                name: user_wallets
+                schema: public
+              _where:
+                _and:
+                  - user_id:
+                      _eq: X-Hasura-User-Id
+                  - wallet_address:
+                      _ceq:
+                        - "$"
+                        - sender_address
           - _exists:
               _table:
                 name: apartments

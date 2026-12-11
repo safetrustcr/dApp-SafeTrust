@@ -43,7 +43,7 @@ export const promoteHotelManagerHandler = async (
       (error as { code?: unknown }).code === 'HOTEL_USER_NOT_FOUND'
     ) {
       return res.status(404).json({
-        error: 'Hotel user not found. The user must sign up through the app first.',
+        error: 'Hotel user not found. Ask them to sign in to the app once first.',
       });
     }
     console.error('[admin/promote-hotel-manager] ❌ error:', error);

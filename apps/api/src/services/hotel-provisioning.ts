@@ -98,8 +98,17 @@ const GET_HOTEL_USER_BY_ID = `
   }
 `;
 
+// Hasura runs one mutation in one Postgres transaction, so the old primary is
+// only demoted if the new wallet is saved: a failure never leaves a user with
+// no wallet to be paid in.
+const DEMOTE_PRIMARY = `update_users_wallets(
+      where: { user_id: { _eq: $userId }, is_primary: { _eq: true } }
+      _set: { is_primary: false }
+    )`;
+
 const INSERT_HOTEL_WALLET = `
-  mutation InsertHotelWallet($object: hotel_industry_users_wallets_insert_input!) {
+  mutation InsertHotelWallet($object: hotel_industry_users_wallets_insert_input!, $userId: uuid!, $isPrimary: Boolean!) {
+    ${DEMOTE_PRIMARY} @include(if: $isPrimary) { affected_rows }
     insert_users_wallets_one(object: $object) {
       id
       user_id
@@ -122,25 +131,15 @@ const GET_HOTEL_WALLET = `
   }
 `;
 
-const SET_HOTEL_WALLET_PRIMARY = `
-  mutation SetHotelWalletPrimary($id: uuid!, $isPrimary: Boolean!) {
-    update_users_wallets_by_pk(pk_columns: { id: $id }, _set: { is_primary: $isPrimary }) {
+const PROMOTE_HOTEL_WALLET = `
+  mutation PromoteHotelWallet($id: uuid!, $userId: uuid!) {
+    ${DEMOTE_PRIMARY} { affected_rows }
+    update_users_wallets_by_pk(pk_columns: { id: $id }, _set: { is_primary: true }) {
       id
       user_id
       wallet_address
       chain_type
       is_primary
-    }
-  }
-`;
-
-const DEMOTE_HOTEL_WALLETS = `
-  mutation DemoteHotelWallets($userId: uuid!) {
-    update_users_wallets(
-      where: { user_id: { _eq: $userId }, is_primary: { _eq: true } }
-      _set: { is_primary: false }
-    ) {
-      affected_rows
     }
   }
 `;
@@ -257,8 +256,8 @@ export interface HotelWallet {
  * The hotel user row is ensured first, so a wallet sync that arrives before
  * (or without) an explicit sync-user call still links correctly. Never
  * called with a non-Stellar address: the caller validates the G-address.
- * When the wallet becomes primary, the user's previous primary is demoted
- * first, matching the public-schema upsert in sync-wallet.handler.
+ * When the wallet becomes primary, the user's previous primary is demoted in
+ * the same transaction, matching the public-schema upsert in sync-wallet.handler.
  */
 export async function syncHotelWallet(
   profile: HotelUserProfileInput,
@@ -287,10 +286,9 @@ export async function syncHotelWallet(
       });
     }
     if (isPrimary && !existingWallet.is_primary) {
-      await executeGraphQL(DEMOTE_HOTEL_WALLETS, { userId: hotelUser.id });
       const promoted = await executeGraphQL<{ update_users_wallets_by_pk: HotelWallet | null }>(
-        SET_HOTEL_WALLET_PRIMARY,
-        { id: existingWallet.id, isPrimary: true },
+        PROMOTE_HOTEL_WALLET,
+        { id: existingWallet.id, userId: hotelUser.id },
       );
       if (!promoted.update_users_wallets_by_pk) {
         throw new Error('Hasura returned no hotel wallet row for the update');
@@ -300,13 +298,11 @@ export async function syncHotelWallet(
     return existingWallet;
   }
 
-  if (isPrimary) {
-    await executeGraphQL(DEMOTE_HOTEL_WALLETS, { userId: hotelUser.id });
-  }
-
   const inserted = await executeGraphQL<{ insert_users_wallets_one: HotelWallet | null }>(
     INSERT_HOTEL_WALLET,
     {
+      userId: hotelUser.id,
+      isPrimary,
       object: {
         user_id: hotelUser.id,
         wallet_address: address,
@@ -319,6 +315,45 @@ export async function syncHotelWallet(
     throw new Error('Hasura returned no hotel wallet row for the insert');
   }
   return inserted.insert_users_wallets_one;
+}
+
+const PUBLIC_ACCOUNT = `
+  query PublicAccount($uid: String!) {
+    users_by_pk(id: $uid) { first_name last_name phone_number }
+    user_wallets(where: { user_id: { _eq: $uid }, is_primary: { _eq: true }, chain_type: { _eq: "STELLAR" } }, limit: 1) { wallet_address }
+  }
+`;
+
+/**
+ * Brings a signed-in user's hotel account in line with their SafeTrust one:
+ * profile, plus the primary wallet. Run at sign-in, so accounts and wallets
+ * that predate the mirroring are repaired. Returns null when there is nothing
+ * to mirror yet: registration creates the public row first, and mirroring
+ * before it would strand a hotel row if registration is rolled back.
+ */
+export async function syncHotelAccount(
+  identity: Pick<HotelUserProfileInput, 'firebaseUid' | 'email' | 'emailVerified'>,
+): Promise<HotelUser | null> {
+  const account = await executeGraphQL<{
+    users_by_pk: { first_name: string | null; last_name: string | null; phone_number: string | null } | null;
+    user_wallets: Array<{ wallet_address: string }>;
+  }>(PUBLIC_ACCOUNT, { uid: identity.firebaseUid });
+  if (!account.users_by_pk) return null;
+
+  const profile: HotelUserProfileInput = {
+    ...identity,
+    firstName: account.users_by_pk.first_name ?? undefined,
+    lastName: account.users_by_pk.last_name ?? undefined,
+    phoneNumber: account.users_by_pk.phone_number ?? undefined,
+  };
+  const user = await ensureHotelUser(profile);
+
+  const wallet = account.user_wallets[0]?.wallet_address;
+  if (wallet) await syncHotelWallet(profile, wallet, true);
+
+  // A linked manager or staff row only takes effect once the token carries it.
+  if (user.role !== 'GUEST') await syncHasuraClaims(identity.firebaseUid);
+  return user;
 }
 
 /**

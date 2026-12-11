@@ -9,7 +9,8 @@ import { useMultiWallet } from "./multi-wallet.hook";
 import { WalletInfo } from "../types/wallet.types";
 import { useWalletBridge } from "@/lib/wallet/use-wallet-bridge";
 import { usePollarWallet } from "@/components/auth/pollar/PollarProvider";
-import { postAuthenticatedApi } from "@/lib/api/client";
+import { linkWallet } from "@/lib/wallet/link-wallet";
+import { walletsKitSigner } from "@/lib/wallet/signers";
 
 export const useWallet = () => {
   const router = useRouter();
@@ -36,12 +37,11 @@ export const useWallet = () => {
       kit.setWallet(option.id);
       const { address } = await kit.getAddress();
       const { name } = option;
-      await postAuthenticatedApi("/api/auth/sync-wallet", {
-        walletAddress: address,
-        chainType: "STELLAR",
-        isPrimary: true,
-        provider: option.id,
-      });
+      await linkWallet(
+        address,
+        (xdr, networkPassphrase) => walletsKitSigner.sign(xdr, { address, networkPassphrase }),
+        option.id,
+      );
       connectWalletStore(address, name, option.id);
       setIsModalOpen(false);
     } catch (error) {

@@ -73,7 +73,7 @@ export function BookingEscrowOrchestrator({ subject }: { subject: BookingSubject
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
         <article className="overflow-hidden rounded-2xl border border-orange-200 bg-card">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b p-6">
-            <div><h2 className="text-xl font-bold">{apartment.name}</h2><p className="mt-1 text-sm text-muted-foreground">Stellar Testnet · USDC</p>{!isApartment && hotelQuery.data && <p className="mt-1 text-sm text-muted-foreground">{new Date(hotelQuery.data.checkIn).toLocaleDateString()} – {new Date(hotelQuery.data.checkOut).toLocaleDateString()}</p>}</div>
+            <div><h2 className="text-xl font-bold">{apartment.name}</h2><p className="mt-1 text-sm text-muted-foreground">Stellar Testnet · USDC</p>{!isApartment && hotelQuery.data && <p className="mt-1 text-sm text-muted-foreground">{new Date(hotelQuery.data.checkIn).toLocaleDateString(undefined, { timeZone: "UTC" })} – {new Date(hotelQuery.data.checkOut).toLocaleDateString(undefined, { timeZone: "UTC" })}</p>}</div>
             <EscrowPayFlow apartmentId={apartment.id} apartmentName={apartment.name} bookingKind={subject.kind} expectedSenderAddress={hotelQuery.data?.senderAddress} ownerAddress={ownerAddress} amount={depositAmount} />
           </div>
           {!ownerAddress && <p role="status" className="m-5 rounded-lg border border-orange-200 bg-orange-50 p-3 text-sm text-orange-800">The owner must link a Stellar wallet before this deposit can be deployed.</p>}

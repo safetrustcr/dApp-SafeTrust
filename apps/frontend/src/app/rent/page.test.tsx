@@ -114,7 +114,7 @@ describe('public rent browsing', () => {
       '/apartment/8f8043b4-b9c2-4da6-9b4e-225ab7a020f3/escrow/create',
     );
     expect(href('Book Saved hotel')).toBe(
-      '/dashboard/hotel/details?hotelId=d2e5f8b8-394b-4012-b1d8-58a08701f200',
+      '/hotel/d2e5f8b8-394b-4012-b1d8-58a08701f200',
     );
   });
 

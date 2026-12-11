@@ -8,10 +8,12 @@ vi.mock('../../../services/pending-actions.js', () => ({
   isExpired: (row: { expires_at: string }) => new Date(row.expires_at).getTime() <= Date.now(),
 }));
 vi.mock('../../../services/trustlesswork.js', () => ({ trustlessWorkRequest: vi.fn() }));
+vi.mock('../../../services/hotel-reservation-escrow.js', () => ({ holdRoomForSubmission: vi.fn() }));
 vi.mock('../submitted-effects.js', () => ({ applySubmittedAction: vi.fn() }));
 
 import { claimForSubmission, getPendingActionByHash, releaseClaim } from '../../../services/pending-actions.js';
 import { trustlessWorkRequest } from '../../../services/trustlesswork.js';
+import { holdRoomForSubmission } from '../../../services/hotel-reservation-escrow.js';
 import { applySubmittedAction } from '../submitted-effects.js';
 import { sendTransactionHandler } from '../send-transaction.handler.js';
 import { transactionHash } from '../../../lib/stellar-xdr.js';
@@ -203,6 +205,18 @@ describe('POST /api/escrow/send-transaction', () => {
     // Still 'submitted' only if the claim is kept; it must go back to 'built' so
     // recover-from-txhash can retry the local update for the confirmed ledger tx.
     expect(releaseClaim).toHaveBeenCalledWith('pa-1');
+  });
+
+  it('does not submit a payment for a room whose hold was lost', async () => {
+    const { signedXdr, txHash } = signedFixture();
+    vi.mocked(getPendingActionByHash).mockResolvedValue(pendingRow({ tx_hash: txHash, action: 'fund' }) as never);
+    vi.mocked(holdRoomForSubmission).mockRejectedValueOnce(Object.assign(new Error('expired'), { status: 409 }));
+
+    const { error } = await call({ signedXdr });
+
+    expect(error?.status).toBe(409);
+    expect(claimForSubmission).not.toHaveBeenCalled();
+    expect(trustlessWorkRequest).not.toHaveBeenCalled();
   });
 
   it('401 without an authenticated user', async () => {

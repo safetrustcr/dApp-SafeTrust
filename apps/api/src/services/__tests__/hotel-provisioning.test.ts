@@ -8,6 +8,7 @@ import { syncHasuraClaims } from '../hasura-claims.js';
 import {
   ensureHotelUser,
   promoteHotelUserToManager,
+  syncHotelAccount,
   syncHotelWallet,
 } from '../hotel-provisioning.js';
 
@@ -157,7 +158,6 @@ describe('syncHotelWallet', () => {
       .mockResolvedValueOnce({ hotel_users: [USER] } as never)
       .mockResolvedValueOnce({ update_hotel_users_by_pk: USER } as never)
       .mockResolvedValueOnce({ users_wallets: [] } as never)
-      .mockResolvedValueOnce({ update_users_wallets: { affected_rows: 1 } } as never)
       .mockResolvedValueOnce({ insert_users_wallets_one: wallet } as never);
 
     const mirrored = await syncHotelWallet(
@@ -168,12 +168,15 @@ describe('syncHotelWallet', () => {
 
     expect(mirrored).toEqual(wallet);
     const queries = hotelQueryCalls();
-    const demoteIndex = queries.findIndex((q) => q.includes('update_users_wallets'));
     const insertIndex = queries.findIndex((q) => q.includes('insert_users_wallets_one'));
-    expect(demoteIndex).toBeGreaterThanOrEqual(0);
-    expect(insertIndex).toBeGreaterThan(demoteIndex);
+    // One mutation, so one transaction: demote, then insert.
+    expect(queries[insertIndex].indexOf('update_users_wallets')).toBeLessThan(
+      queries[insertIndex].indexOf('insert_users_wallets_one'),
+    );
     expect(vi.mocked(executeGraphQL).mock.calls[insertIndex]?.[1]).toMatchObject({
       object: { user_id: USER.id, wallet_address: ADDRESS, is_primary: true },
+      userId: USER.id,
+      isPrimary: true,
     });
   });
 
@@ -188,7 +191,7 @@ describe('syncHotelWallet', () => {
 
     await syncHotelWallet({ firebaseUid: 'uid-1', email: 'guest@example.com' }, ADDRESS, false);
 
-    expect(hotelQueryCalls().some((q) => q.includes('update_users_wallets'))).toBe(false);
+    expect(vi.mocked(executeGraphQL).mock.calls.at(-1)?.[1]).toMatchObject({ isPrimary: false });
   });
 
   it('re-syncing an already primary wallet is a no-op instead of a duplicate insert', async () => {
@@ -213,13 +216,60 @@ describe('syncHotelWallet', () => {
     expect(mirrored).toEqual(wallet);
     const queries = hotelQueryCalls();
     expect(queries.some((q) => q.includes('insert_users_wallets_one'))).toBe(false);
-    expect(queries.some((q) => q.includes('DemoteHotelWallets'))).toBe(false);
+    expect(queries.some((q) => q.includes('PromoteHotelWallet'))).toBe(false);
   });
 
   it('rejects a non-Stellar address', async () => {
     await expect(
       syncHotelWallet({ firebaseUid: 'uid-1', email: 'guest@example.com' }, '0x1234', true),
     ).rejects.toThrow('Stellar G-address');
+  });
+});
+
+describe('syncHotelAccount', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+  const identity = { firebaseUid: 'uid-1', email: 'guest@example.com', emailVerified: true };
+  const publicUser = { first_name: 'Ada', last_name: 'Lovelace', phone_number: null };
+
+  it('waits for registration to create the public account', async () => {
+    vi.mocked(executeGraphQL).mockResolvedValueOnce({ users_by_pk: null, user_wallets: [] } as never);
+
+    expect(await syncHotelAccount(identity)).toBeNull();
+    expect(executeGraphQL).toHaveBeenCalledOnce();
+  });
+
+  it('creates the hotel user and mirrors an already linked primary wallet', async () => {
+    vi.mocked(executeGraphQL)
+      .mockResolvedValueOnce({ users_by_pk: publicUser, user_wallets: [{ wallet_address: ADDRESS }] } as never)
+      .mockResolvedValueOnce({ hotel_users: [] } as never)
+      .mockResolvedValueOnce({ hotel_users: [] } as never)
+      .mockResolvedValueOnce({ insert_hotel_users_one: USER } as never)
+      .mockResolvedValueOnce({ hotel_users: [USER] } as never)
+      .mockResolvedValueOnce({ update_hotel_users_by_pk: USER } as never)
+      .mockResolvedValueOnce({ users_wallets: [] } as never)
+      .mockResolvedValueOnce({ insert_users_wallets_one: { id: 'w' } } as never);
+
+    expect(await syncHotelAccount(identity)).toEqual(USER);
+    expect(vi.mocked(executeGraphQL).mock.calls[3][1]).toMatchObject({
+      object: { first_name: 'Ada', role: 'GUEST', firebase_uid: 'uid-1' },
+    });
+    expect(vi.mocked(executeGraphQL).mock.calls[7][1]).toMatchObject({
+      object: { wallet_address: ADDRESS, is_primary: true },
+    });
+    expect(syncHasuraClaims).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the token claims of a manager', async () => {
+    const manager = { ...USER, role: 'MANAGER' };
+    vi.mocked(executeGraphQL)
+      .mockResolvedValueOnce({ users_by_pk: publicUser, user_wallets: [] } as never)
+      .mockResolvedValueOnce({ hotel_users: [manager] } as never)
+      .mockResolvedValueOnce({ update_hotel_users_by_pk: manager } as never);
+
+    await syncHotelAccount(identity);
+    expect(syncHasuraClaims).toHaveBeenCalledWith('uid-1');
   });
 });
 
