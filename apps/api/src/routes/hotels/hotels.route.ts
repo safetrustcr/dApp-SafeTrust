@@ -5,6 +5,7 @@ import { hotelOwnerOptionsHandler } from './hotel-owners.handler.js';
 import { createHotelHandler } from './create-hotel.handler.js';
 import { updateHotelHandler } from './update-hotel.handler.js';
 import { deleteHotelHandler } from './delete-hotel.handler.js';
+import { createRoomHandler, deleteRoomHandler, listRoomsHandler, updateRoomHandler } from './rooms.handler.js';
 
 const router = Router();
 
@@ -26,5 +27,9 @@ router.get('/owners', hotelOwnerOptionsHandler);
 router.post('/', createHotelHandler as unknown as RequestHandler);
 router.patch('/:id', updateHotelHandler as unknown as RequestHandler);
 router.delete('/:id', deleteHotelHandler as unknown as RequestHandler);
+router.get('/:id/rooms', listRoomsHandler);
+router.post('/:id/rooms', createRoomHandler);
+router.patch('/:id/rooms/:roomId', updateRoomHandler);
+router.delete('/:id/rooms/:roomId', deleteRoomHandler);
 
 export default router;

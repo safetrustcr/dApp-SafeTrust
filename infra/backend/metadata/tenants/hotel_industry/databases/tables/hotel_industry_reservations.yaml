@@ -16,6 +16,9 @@ object_relationships:
   - name: room
     using:
       foreign_key_constraint_on: room_id
+  - name: guest
+    using:
+      foreign_key_constraint_on: guest_user_id
 array_relationships:
   - name: escrow_transactions
     using:
@@ -91,19 +94,24 @@ select_permissions:
         - created_at
         - updated_at
       filter:
-        _exists:
-          _table:
-            name: users_wallets
-            schema: hotel_industry
-          _where:
-            _and:
-              - wallet_address:
-                  _ceq:
-                    - "$"
-                    - wallet_address
-              - user:
-                  firebase_uid:
-                    _eq: X-Hasura-User-Id
+        _or:
+          - guest:
+              firebase_uid:
+                _eq: X-Hasura-User-Id
+          # Bookings made before guest_user_id existed: match by wallet.
+          - _exists:
+              _table:
+                name: users_wallets
+                schema: hotel_industry
+              _where:
+                _and:
+                  - wallet_address:
+                      _ceq:
+                        - "$"
+                        - wallet_address
+                  - user:
+                      firebase_uid:
+                        _eq: X-Hasura-User-Id
       allow_aggregations: true
   - role: mcp_reader
     permission:

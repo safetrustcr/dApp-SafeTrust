@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../hasura.js', () => ({ hasuraRequest: vi.fn() }));
+vi.mock('../hotel-reservation-escrow.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getHotelReservation: vi.fn(),
+}));
 vi.mock('../push-notifications.js', () => ({ notifyUser: vi.fn() }));
 
 import { hasuraRequest } from '../hasura.js';
+import { getHotelReservation } from '../hotel-reservation-escrow.js';
 import { notifyUser } from '../push-notifications.js';
 import {
   buildEventKey,
@@ -70,12 +75,53 @@ describe('escrow lifecycle conversation events', () => {
   it('skips and logs a transition when no escrow conversation is linked', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     requestMock
-      .mockResolvedValueOnce({ escrows: [{ id: 'e-1' }] } as never)
+      .mockResolvedValueOnce({ escrows: [{ engagement_id: 'apt' }], trustlessWorkEscrows: [{ id: 'e-1' }] } as never)
       .mockResolvedValueOnce({ conversations: [] } as never);
 
     await expect(getEscrowConversationId('C123')).resolves.toBeNull();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  describe('hotel bookings', () => {
+    const hotelEscrow = () => requestMock
+      .mockResolvedValueOnce({ escrows: [{ engagement_id: 'hotel:r-1' }], trustlessWorkEscrows: [{ id: 'e-1' }] } as never)
+      .mockResolvedValueOnce({ conversations: [] } as never);
+    const reservation = (guest: string | null, host: string | null) =>
+      vi.mocked(getHotelReservation).mockResolvedValueOnce({
+        guest: { firebase_uid: guest },
+        room: { hotel: { owner: { firebase_uid: host } } },
+      } as never);
+
+    it('opens a thread between the guest and the hotel owner', async () => {
+      hotelEscrow();
+      reservation('guest-1', 'host-1');
+      requestMock.mockResolvedValueOnce({ insert_conversations_one: { id: 'conversation-1' } } as never);
+
+      await expect(getEscrowConversationId('C123')).resolves.toBe('conversation-1');
+      expect(requestMock).toHaveBeenLastCalledWith(
+        expect.stringContaining('conversations_hotel_reservation_key'),
+        { object: expect.objectContaining({ hotel_reservation_id: 'r-1', host_id: 'host-1', guest_id: 'guest-1', escrow_id: 'e-1' }) },
+      );
+    });
+
+    it('never blocks a payment when the thread cannot be opened', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      hotelEscrow();
+      reservation('guest-1', null);
+      await expect(getEscrowConversationId('C123')).resolves.toBeNull();
+
+      hotelEscrow();
+      reservation('guest-1', 'host-1');
+      requestMock.mockRejectedValueOnce(new Error('foreign key violation'));
+      await expect(getEscrowConversationId('C123')).resolves.toBeNull();
+      warn.mockRestore();
+    });
+
+    it('calls the money a payment', () => {
+      expect(buildLifecycleEvent({ contractId: 'C1', action: 'fund', toStatus: 'funded', amount: 2, hotel: true })?.body)
+        .toBe('Payment of 2 USDC is locked in escrow on Stellar Testnet.');
+    });
   });
 
   it('notifies only the other conversation participant for a manual message', async () => {

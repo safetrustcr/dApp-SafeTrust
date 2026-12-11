@@ -11,14 +11,9 @@ export const INBOX_SUBSCRIPTION = gql`
         id
         name
       }
-      host {
-        id
-        display_name
-      }
-      guest {
-        id
-        display_name
-      }
+      host_id
+      guest_id
+      hotel_reservation_id
       messages(limit: 1, order_by: { created_at: desc }) {
         id
         body

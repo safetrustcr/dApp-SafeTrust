@@ -27,6 +27,8 @@ vi.mock('../src/services/hotel-reservation-escrow.js', () => ({
   getHotelUserWallets: vi.fn(),
   getHotelReservation: vi.fn(),
   hotelBookingView: vi.fn(),
+  assertHotelEngagementPayable: vi.fn(),
+  holdRoomForSubmission: vi.fn(),
 }));
 vi.mock('../src/services/apartment-escrow-terms.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),

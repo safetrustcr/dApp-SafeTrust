@@ -21,6 +21,7 @@ vi.mock('../../src/services/user-provisioning.js', () => ({
   ensureUserRole: vi.fn(),
   syncUserProfile: vi.fn(),
 }));
+vi.mock('../../src/services/wallet-link.js', () => ({ provesWalletOwnership: vi.fn(async () => true) }));
 vi.mock('../../src/services/hasura-claims.js', () => ({ syncHasuraClaims: vi.fn() }));
 vi.mock('../../src/services/apartment-escrow-terms.js', () => ({
   getApartmentEscrowTerms: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock('../../src/lib/hasura.js', () => ({
 
 vi.mock('../../src/services/hasura.js', () => ({
   hasuraRequest: vi.fn(async (query: string, vars: Record<string, any>) => {
+    if (query.includes('WalletOwner')) return { user_wallets: [] };
     if (query.includes('SyncWallet')) {
       return { insert_user_wallets_one: { id: 'pw-1', wallet_address: vars.walletAddress, chain_type: 'STELLAR', is_primary: vars.isPrimary, provider: vars.provider } };
     }
@@ -120,7 +122,7 @@ async function signUpAndSyncWallet() {
   );
   const wallet = mockRes();
   await syncWalletHandler(
-    { user: { uid: 'guest-uid', email: 'guest@example.com' }, body: { walletAddress: GUEST_WALLET, chainType: 'STELLAR', isPrimary: true, provider: 'freighter' } } as never,
+    { user: { uid: 'guest-uid', email: 'guest@example.com' }, body: { walletAddress: GUEST_WALLET, chainType: 'STELLAR', isPrimary: true, provider: 'freighter', signedChallenge: 'signed' } } as never,
     wallet.api as never,
     vi.fn(),
   );

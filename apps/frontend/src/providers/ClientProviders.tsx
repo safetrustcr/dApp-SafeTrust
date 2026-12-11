@@ -3,9 +3,11 @@
 import { ApolloProviderWrapper } from "@/providers/ApolloProviderWrapper";
 import { PollarProvider } from "@/components/auth/pollar/PollarProvider";
 import { usePollarWalletSync } from "@/components/auth/pollar/usePollarWalletSync";
+import { useHotelAccountSync } from "@/lib/auth/use-hotel-account-sync";
 
-function PollarSessionSync({ children }: { children: React.ReactNode }) {
+function SessionSync({ children }: { children: React.ReactNode }) {
   usePollarWalletSync();
+  useHotelAccountSync();
   return <>{children}</>;
 }
 
@@ -17,9 +19,9 @@ export function ClientProviders({ children }: ClientProvidersProps) {
   return (
     <ApolloProviderWrapper>
       <PollarProvider>
-        <PollarSessionSync>
+        <SessionSync>
           {children}
-        </PollarSessionSync>
+        </SessionSync>
       </PollarProvider>
     </ApolloProviderWrapper>
   );

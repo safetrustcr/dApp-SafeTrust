@@ -2,6 +2,7 @@
 
 import { useSubscription, useQuery } from "@apollo/client";
 import { useAuthUser } from "@/components/auth/hooks/auth.hook";
+import { describeConversation } from "@/lib/conversations";
 import { INBOX_SUBSCRIPTION } from "@/graphql/subscriptions/messages";
 import { MessageSquare, RefreshCcw } from "lucide-react";
 import Link from "next/link";
@@ -66,11 +67,7 @@ export default function MessagesInboxPage() {
 
       <div className="flex-1 overflow-y-auto divide-y">
         {conversations.map((conv: any) => {
-          const isHost = user?.uid === conv.host.id;
-          const otherParticipant = isHost ? conv.guest : conv.host;
-          const initials = otherParticipant?.display_name
-            ? otherParticipant.display_name.substring(0, 2).toUpperCase()
-            : "??";
+          const { otherParty, subject } = describeConversation(conv, user?.uid);
           const lastMessage = conv.messages?.[0];
 
           return (
@@ -80,13 +77,13 @@ export default function MessagesInboxPage() {
               className="flex items-center gap-4 p-4 hover:bg-muted/50 transition-colors"
             >
               <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center font-semibold text-lg flex-shrink-0">
-                {initials}
+                {otherParty[0]}
               </div>
 
               <div className="flex-1 min-w-0">
                 <div className="flex justify-between items-baseline mb-1">
                   <h3 className="font-semibold truncate">
-                    {otherParticipant?.display_name || "Unknown"}
+                    {otherParty}
                   </h3>
                   {lastMessage && (
                     <span className="text-xs text-muted-foreground whitespace-nowrap ml-2">
@@ -99,7 +96,7 @@ export default function MessagesInboxPage() {
 
                 <div className="flex items-center gap-2 text-sm">
                   <span className="text-muted-foreground truncate max-w-[120px] shrink-0">
-                    {conv.apartment?.name}
+                    {subject}
                   </span>
                   <span className="text-muted-foreground/50 mx-1">•</span>
                   <p

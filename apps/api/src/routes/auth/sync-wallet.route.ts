@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as authMiddleware from '../../middleware/auth.middleware.js';
-import { syncWalletHandler, getPrimaryWalletHandler } from './sync-wallet.handler.js';
+import { syncWalletHandler, getPrimaryWalletHandler, walletLinkChallengeHandler } from './sync-wallet.handler.js';
 
 const authenticateFirebase =
   (authMiddleware as any).authenticateFirebase ??
@@ -17,11 +17,15 @@ const router: Router = Router();
  *   - Freighter connect flow (wallet.hook.ts after address confirmed)
  *   - Pollar activate-wallet handler (after Pollar provisions G-address)
  *
- * Body: { walletAddress: string, chainType: 'STELLAR', isPrimary?: boolean }
+ * Body: { walletAddress: string, chainType: 'STELLAR', isPrimary?: boolean, signedChallenge?: string }
  * Auth: Firebase Bearer token required
  */
 router.post('/sync-wallet', authenticateFirebase, (req, res, next) =>
   syncWalletHandler(req as any, res as any, next)
+);
+
+router.post('/sync-wallet/challenge', authenticateFirebase, (req, res) =>
+  walletLinkChallengeHandler(req as any, res as any)
 );
 
 /**

@@ -16,7 +16,8 @@ import {
 import { useActiveWallet } from '@/hooks/use-active-wallet';
 import { useMultiWallet } from '@/components/auth/wallet/hooks/multi-wallet.hook';
 import { useWalletBridge, WalletRejectedError } from '@/lib/wallet/use-wallet-bridge';
-import { postAuthenticatedApi } from '@/lib/api/client';
+import { ApiClientError } from '@/lib/api/client';
+import { linkWallet } from '@/lib/wallet/link-wallet';
 import {
   getReadiness,
   buildTrustlineXdr,
@@ -88,14 +89,12 @@ export function WalletReadinessChecklist({
     setActionInProgress('link-wallet');
     setError(null);
     try {
-      await postAuthenticatedApi('/api/auth/sync-wallet', {
-        walletAddress: address,
-        chainType: 'STELLAR',
-        isPrimary: true,
-      });
+      await linkWallet(address, bridge.sign);
       await fetchReadiness();
-    } catch {
-      setError("Can't check your wallet right now. Try again.");
+    } catch (linkError) {
+      setError(linkError instanceof WalletRejectedError || linkError instanceof ApiClientError
+        ? linkError.message
+        : "Can't check your wallet right now. Try again.");
     } finally {
       setActionInProgress(null);
     }

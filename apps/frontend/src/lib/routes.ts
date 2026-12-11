@@ -13,8 +13,13 @@ export const routes = {
   /** Hotel escrow is keyed by a reservation id, never a hotel id. */
   bookHotel: (reservationId: string) => `/hotel/${reservationId}/escrow/create`,
   /** Where a guest picks a room and dates; payment then creates the reservation. */
-  hotelDetails: (hotelId: string) =>
-    withQuery('/dashboard/hotel/details', new URLSearchParams({ hotelId })),
+  hotelDetails: (hotelId: string, query?: URLSearchParams) =>
+    withQuery(`/hotel/${encodeURIComponent(hotelId)}`, query),
+  /** Reviews the chosen room and dates, then creates the reservation. */
+  hotelCheckout: (hotelId: string, query?: URLSearchParams) =>
+    withQuery(`/hotel/${encodeURIComponent(hotelId)}/book`, query),
+  hotelEscrow: (reservationId: string) =>
+    `/escrow/${encodeURIComponent(reservationId)}/escrow/create?kind=hotel-room`,
   suggestions: (query?: URLSearchParams) =>
     withQuery('/suggestions', query),
   conversation: (id: string) => `/dashboard/messages/${id}`,

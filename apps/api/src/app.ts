@@ -20,6 +20,7 @@ import readinessRouter from './routes/escrow/readiness.route.js';
 import conversationsRouter from './routes/messages/conversations.route.js';
 import messagesRouter from './routes/messages/send.route.js';
 import notificationDevicesRouter from './routes/notifications/devices.route.js';
+import syncHotelAccountRouter from './routes/auth/sync-hotel-account.route.js';
 import syncWalletRouter from './routes/auth/sync-wallet.route.js';
 import adminUsersRouter from './routes/admin/users.route.js';
 import promoteHotelManagerRouter from './routes/admin/promote-hotel-manager.route.js';
@@ -64,6 +65,7 @@ export function createApp(): express.Express {
   app.use('/api/auth/wallet', walletAuthRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/auth', syncWalletRouter);
+  app.use('/api/auth', syncHotelAccountRouter);
   app.use('/api/auth', promoteToHostRouter);
   app.use('/api/auth', activateWalletRouter);
   app.use('/api/admin', adminUsersRouter);

@@ -1,12 +1,9 @@
 'use client';
 
-import { useSubscription, useMutation } from '@apollo/client/react';
+import { useSubscription } from '@apollo/client/react';
 import { useEffect, useRef } from 'react';
 import { useAuthUser } from '@/components/auth/hooks/auth.hook';
-import {
-  SUBSCRIBE_CONVERSATION_MESSAGES,
-  MARK_MESSAGES_READ,
-} from '@/graphql/queries/messages-queries';
+import { SUBSCRIBE_CONVERSATION_MESSAGES } from '@/graphql/queries/messages-queries';
 import { markRead as markReadApi } from '@/lib/api/messages';
 import { MessageBubble } from './MessageBubble';
 import { AutomatedEventMessage } from './AutomatedEventMessage';
@@ -17,14 +14,15 @@ type Message = {
   body: string;
   is_automated: boolean;
   event_type: string | null;
-  read_at: string | null;
   created_at: string;
-  sender: { id: string; first_name: string; last_name: string; email: string };
+  sender_id: string;
 };
 
 type ConversationThreadProps = {
   conversationId: string;
-  apartmentId: string;
+  /** Missing for a hotel booking's thread. */
+  apartmentId?: string;
+  otherParty: string;
 };
 
 const styles = {
@@ -47,6 +45,7 @@ const styles = {
 export function ConversationThread({
   conversationId,
   apartmentId,
+  otherParty,
 }: ConversationThreadProps) {
   const { user } = useAuthUser();
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -56,17 +55,14 @@ export function ConversationThread({
     { variables: { conversationId } }
   );
 
-  const [markRead] = useMutation(MARK_MESSAGES_READ);
-
   // Mark messages as read when thread opens
   useEffect(() => {
     if (user?.uid && conversationId) {
       markReadApi(conversationId).catch((err) => {
         console.error('Failed to mark conversation read via API:', err);
       });
-      markRead({ variables: { conversationId, userId: user.uid } }).catch(() => {});
     }
-  }, [conversationId, user?.uid, markRead]);
+  }, [conversationId, user?.uid]);
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -87,7 +83,8 @@ export function ConversationThread({
             <MessageBubble
               key={message.id}
               message={message}
-              isOwn={message.sender.id === user?.uid}
+              isOwn={message.sender_id === user?.uid}
+              senderLabel={otherParty}
             />
           )
         )}
