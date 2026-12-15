@@ -14,7 +14,7 @@
     "dev:mcp": "turbo run dev --filter=@safetrust/mcp"
   },
   "devDependencies": {
-    "@stellar/stellar-sdk": "^15.0.1",
+    "@stellar/stellar-sdk": "^17.5.0",
     "dotenv": "^16.3.1",
     "eslint": "^8.57.1",
     "eslint-config-next": "14.2.x",
