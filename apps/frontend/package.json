@@ -31,7 +31,7 @@
     "@radix-ui/react-tooltip": "^1.4.4",
     "@safetrust/graphql": "workspace:*",
     "@stellar/freighter-api": "^6.0.1",
-    "@stellar/stellar-sdk": "^15.0.1",
+    "@stellar/stellar-sdk": "^17.5.0",
     "@types/js-cookie": "^3.0.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
