@@ -1,0 +1,5 @@
+# Tracked for apps/api (admin secret) writes; no role permissions — guest/agent
+# access goes through the agent API, never directly through Hasura.
+table:
+  name: agent_approval_requests
+  schema: public
