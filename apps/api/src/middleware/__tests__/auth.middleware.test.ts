@@ -46,6 +46,8 @@ describe('authenticateFirebase', () => {
       uid: 'uid-1',
       email: 'a@b.c',
       role: 'guest',
+      actor: 'user',
+      agent_wallet: undefined,
     });
   });
 

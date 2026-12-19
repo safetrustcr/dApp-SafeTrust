@@ -391,3 +391,122 @@ export async function notifyEscrowLifecycleParticipants(
     console.warn('[push] escrow participant lookup failed', { conversationId });
   }
 }
+
+/* ─────────────────────────── agent events (#652) ──────────────────────────
+ * Automated messages for agent holds, bookings and deposit decisions (port
+ * of backend-SafeTrust#946), plus a push to the guest so an approval request
+ * is seen right away. Best-effort: a message failure never rolls back the
+ * approval, hold or booking that triggered it.
+ */
+
+export type AgentEventType =
+  | 'agent_hold_placed'
+  | 'agent_booking_created'
+  | 'agent_deposit_approved'
+  | 'agent_deposit_declined';
+
+export type AgentEventContext = {
+  approvalId: string;
+  engagementId: string;
+  apartmentId: string | null;
+  apartmentName?: string | null;
+  guestId: string;
+  senderAddress?: string | null;
+  amount?: string | null;
+  expiresAt?: string | null;
+};
+
+/** Message copy lives in one place so it can be translated later. */
+export function buildAgentEvent(
+  eventType: AgentEventType,
+  context: AgentEventContext,
+): { event_type: AgentEventType; body: string; event_key: string } {
+  const apartment = context.apartmentName || 'the apartment';
+  const bodies: Record<AgentEventType, string> = {
+    agent_hold_placed: `Your assistant held ${apartment}${context.expiresAt ? ` until ${context.expiresAt}` : ''}.`,
+    agent_booking_created: `Your assistant booked ${apartment}. The deposit is waiting for your approval.`,
+    agent_deposit_approved: `Deposit of ${context.amount ?? 'the approved amount'} USDC approved. It is now in escrow.`,
+    agent_deposit_declined: 'You declined the deposit. The booking was not completed.',
+  };
+  return {
+    event_type: eventType,
+    body: bodies[eventType],
+    event_key: `agent:${context.approvalId}:${eventType}`,
+  };
+}
+
+const AGENT_PUSH_COPY: Partial<Record<AgentEventType, { title: string; body: string }>> = {
+  agent_booking_created: {
+    title: 'Deposit approval needed',
+    body: 'Your assistant booked a stay. Approve the deposit with your wallet.',
+  },
+  agent_deposit_approved: { title: 'Deposit approved', body: 'Your deposit is now in escrow.' },
+  agent_deposit_declined: { title: 'Deposit declined', body: 'The booking was not completed.' },
+};
+
+/**
+ * Posts the automated message into the guest–host conversation (when one can
+ * be linked) and pushes the guest. Never throws.
+ */
+export async function postAgentEvent(eventType: AgentEventType, context: AgentEventContext): Promise<void> {
+  const event = buildAgentEvent(eventType, context);
+  try {
+    if (context.apartmentId && context.senderAddress) {
+      const escrowData = await hasuraRequest<{
+        escrows: { contract_id: string }[];
+      }>(
+        `query AgentEventEscrow($engagementId: String!) {
+           escrows(where: { engagement_id: { _eq: $engagementId } }, limit: 1) { contract_id }
+         }`,
+        { engagementId: context.engagementId },
+      );
+      const contractId = escrowData.escrows[0]?.contract_id;
+      const tw = contractId
+        ? await hasuraRequest<{ trustlessWorkEscrows: { id: string }[] }>(
+            `query AgentEventTrustlessEscrow($contractId: String!) {
+               trustlessWorkEscrows(where: { contractId: { _eq: $contractId } }, limit: 1) { id }
+             }`,
+            { contractId },
+          )
+        : null;
+      const escrowId = tw?.trustlessWorkEscrows[0]?.id;
+      if (escrowId) {
+        const conversation = await ensureEscrowConversation({
+          apartmentId: context.apartmentId,
+          senderAddress: context.senderAddress,
+          escrowId,
+        });
+        if (conversation) {
+          await hasuraRequest(
+            `mutation InsertAgentEventMessage($message: messages_insert_input!) {
+               ${messageMutationFields()}
+             }`,
+            {
+              message: {
+                conversation_id: conversation.id,
+                sender_id: context.guestId,
+                is_automated: true,
+                event_type: event.event_type,
+                event_key: event.event_key,
+                body: event.body,
+                tenant_id: 'safetrust',
+              },
+            },
+          );
+        }
+      }
+    }
+  } catch (error) {
+    console.warn(`[agent/events] could not post ${eventType} for approval ${context.approvalId}:`, error instanceof Error ? error.message : error);
+  }
+
+  const push = AGENT_PUSH_COPY[eventType];
+  if (push) {
+    void notifyUser(context.guestId, {
+      ...push,
+      url: `/dashboard/agent/approvals/${encodeURIComponent(context.approvalId)}`,
+      tag: `agent-approval:${context.approvalId}`,
+      type: eventType,
+    });
+  }
+}

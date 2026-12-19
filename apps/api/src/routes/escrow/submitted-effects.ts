@@ -61,6 +61,7 @@ export async function applySubmittedAction(pending: PendingAction, ctx: SubmitCo
       });
       break;
     case 'fund':
+    case 'agent_deposit':
       await dbFundEscrow(contractId, Number(p.amount), pending.engagement_id, ctx.txHash);
       // Mark hotel reservation as confirmed when escrow is funded
       await confirmPaidReservation(pending.engagement_id);
@@ -82,7 +83,7 @@ export async function applySubmittedAction(pending: PendingAction, ctx: SubmitCo
       break;
   }
   if (pending.engagement_id.startsWith('hotel:')) {
-    const status = { initialize: 'created', fund: 'funded', mark_milestone_completed: 'funded', approve_milestone: 'milestone_approved', release_funds: 'completed', dispute: 'disputed', resolve_dispute: 'resolved' }[pending.action];
+    const status = { initialize: 'created', fund: 'funded', agent_deposit: 'funded', mark_milestone_completed: 'funded', approve_milestone: 'milestone_approved', release_funds: 'completed', dispute: 'disputed', resolve_dispute: 'resolved' }[pending.action];
     await syncHotelEscrowTransaction(pending.engagement_id.slice('hotel:'.length), contractId, pending.signer_address, status);
   }
 }
