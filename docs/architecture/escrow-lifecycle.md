@@ -19,33 +19,8 @@ stateDiagram-v2
 
 ## Step-by-step flow
 
-```mermaid
-sequenceDiagram
-    participant Guest
-    participant Frontend
-    participant API
-    participant TW as TrustlessWork
-    participant Stellar
-
-    Guest->>Frontend: Clicks "Book" on apartment
-    Frontend->>API: POST /api/escrow/deploy
-    API->>API: checkIdempotency(engagementId)
-    API->>TW: POST /deployer/single-release
-    TW->>Stellar: Deploy Soroban contract
-    Stellar-->>TW: contractId + unsignedXDR
-    TW-->>API: { contractId, unsignedXDR }
-    API->>API: INSERT escrows (status: pending_signature)
-    API-->>Frontend: { unsignedXDR, engagementId }
-    Frontend->>Guest: Freighter signs XDR
-    Guest->>Frontend: Signed XDR
-    Frontend->>API: POST /api/escrow/fund
-    API->>TW: Submit signed transaction
-    TW->>Stellar: Fund contract
-    Stellar-->>TW: tx confirmed
-    API->>API: UPDATE escrows (status: funded)
-    API-->>Frontend: { status: funded }
-    Frontend-->>Guest: "Booking confirmed"
-```
+See [Guest Data Flow](./guest-data-flow.md) for the guest's full flow from
+booking to release, including the deploy, fund, approve and release steps.
 
 ## Idempotency
 
