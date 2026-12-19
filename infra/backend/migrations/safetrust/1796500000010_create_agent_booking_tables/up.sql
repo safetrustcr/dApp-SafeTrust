@@ -1,6 +1,6 @@
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
-CREATE TABLE IF NOT EXISTS safetrust.reservations (
+CREATE TABLE IF NOT EXISTS public.reservations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id text NOT NULL,
   guest_id text NOT NULL,
@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS safetrust.reservations (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS safetrust.booking_holds (
+CREATE TABLE IF NOT EXISTS public.booking_holds (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id text NOT NULL,
   guest_id text NOT NULL,
@@ -26,12 +26,12 @@ CREATE TABLE IF NOT EXISTS safetrust.booking_holds (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-ALTER TABLE safetrust.booking_holds
+ALTER TABLE public.booking_holds
   ADD CONSTRAINT booking_holds_no_overlap
   EXCLUDE USING gist (property_id WITH =, daterange(check_in, check_out, '[)') WITH &&)
   WHERE (status = 'held');
 
-CREATE TABLE IF NOT EXISTS safetrust.x402_settlements (
+CREATE TABLE IF NOT EXISTS public.x402_settlements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id text NOT NULL,
   idempotency_key text NOT NULL,
@@ -43,9 +43,9 @@ CREATE TABLE IF NOT EXISTS safetrust.x402_settlements (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS x402_settlements_idempotency
-  ON safetrust.x402_settlements (tenant_id, idempotency_key);
+  ON public.x402_settlements (tenant_id, idempotency_key);
 
-CREATE TABLE IF NOT EXISTS safetrust.agent_wallet_links (
+CREATE TABLE IF NOT EXISTS public.agent_wallet_links (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id text NOT NULL,
   user_id text NOT NULL,
@@ -57,9 +57,9 @@ CREATE TABLE IF NOT EXISTS safetrust.agent_wallet_links (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS agent_wallet_links_active_address
-  ON safetrust.agent_wallet_links (wallet_address) WHERE status = 'active';
+  ON public.agent_wallet_links (wallet_address) WHERE status = 'active';
 
-CREATE TABLE IF NOT EXISTS safetrust.agent_approval_requests (
+CREATE TABLE IF NOT EXISTS public.agent_approval_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id text NOT NULL,
   guest_id text NOT NULL,
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS safetrust.agent_approval_requests (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS safetrust.agent_spending_limits (
+CREATE TABLE IF NOT EXISTS public.agent_spending_limits (
   tenant_id text NOT NULL,
   guest_id text NOT NULL,
   agent_wallet text NOT NULL,
