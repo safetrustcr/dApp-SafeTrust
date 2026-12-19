@@ -12,6 +12,7 @@ import {
   type ApprovalRow,
 } from '../../services/agent-approvals.js';
 import { postAgentEvent } from '../../services/conversation-events.js';
+import { expirePendingAction } from '../../services/pending-actions.js';
 import { requireAgentSession, requireApprovalId, requireUid, requireUserSession, type AgentRequest } from './agent-auth.js';
 
 function present(row: ApprovalRow) {
@@ -87,6 +88,8 @@ export const declineApprovalHandler = asyncHandler(async (req: AgentRequest, res
   }
   const declined = await transitionApproval(row.id, ['pending'], 'declined');
   if (!declined) throw new ApiError(409, 'APPROVAL_NOT_PENDING', 'This request was already decided.');
+  // Declining leaves no signable pending action behind (#655).
+  if (declined.pending_action_id) await expirePendingAction(declined.pending_action_id);
   logDecision('declined', declined, req);
   void postAgentEvent('agent_deposit_declined', {
     approvalId: declined.id,

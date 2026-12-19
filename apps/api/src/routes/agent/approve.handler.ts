@@ -4,15 +4,21 @@ import { ApiError } from '../../http/api-error.js';
 import {
   effectiveStatus,
   getApprovalById,
+  setApprovalPendingAction,
   toApprovalResponse,
   transitionApproval,
 } from '../../services/agent-approvals.js';
-import { postAgentEvent } from '../../services/conversation-events.js';
+import { buildEscrowAction } from '../escrow/build-escrow-action.js';
 import { requireApprovalId, requireUserSession, type AgentRequest } from './agent-auth.js';
 
 /**
- * POST /api/agent/approvals/:id/approve — guest session only.
- * An agent session gets 403: the deposit is the guest's money (#652).
+ * POST /api/agent/approvals/:id/approve — guest session only (#655).
+ *
+ * Approving builds the deposit XDR for the GUEST's wallet (the escrow
+ * approver) and records it in escrow_pending_actions as `agent_deposit`.
+ * The agent never holds the deposit key and never submits this deposit;
+ * the guest signs and calls /confirm. Re-approving an approved request
+ * rebuilds/reuses the unsigned XDR so a closed wallet prompt can retry.
  */
 export const approveApprovalHandler = asyncHandler(async (req: AgentRequest, res: Response) => {
   const uid = requireUserSession(req);
@@ -20,19 +26,38 @@ export const approveApprovalHandler = asyncHandler(async (req: AgentRequest, res
   const row = await getApprovalById(id);
   if (!row) throw new ApiError(404, 'APPROVAL_NOT_FOUND', 'Approval request not found.');
   if (row.user_id !== uid) throw new ApiError(403, 'APPROVAL_FORBIDDEN', 'This approval request belongs to another guest.');
-  if (effectiveStatus(row) !== 'pending') {
-    throw new ApiError(409, 'APPROVAL_NOT_PENDING', `This request is ${effectiveStatus(row)} and cannot be approved.`);
+
+  const status = effectiveStatus(row);
+  if (status !== 'pending' && status !== 'approved') {
+    throw new ApiError(409, 'APPROVAL_NOT_PENDING', `This request is ${status} and cannot be approved.`);
   }
-  const approved = await transitionApproval(row.id, ['pending'], 'approved');
-  if (!approved) throw new ApiError(409, 'APPROVAL_NOT_PENDING', 'This request was already decided.');
-  console.info('[agent/approvals] approved', { approval_id: approved.id, user_id: uid, ip: req.ip });
-  void postAgentEvent('agent_deposit_approved', {
-    approvalId: approved.id,
+
+  let approved = row;
+  if (status === 'pending') {
+    const transitioned = await transitionApproval(row.id, ['pending'], 'approved');
+    if (!transitioned) throw new ApiError(409, 'APPROVAL_NOT_PENDING', 'This request was already decided.');
+    approved = transitioned;
+    console.info('[agent/approvals] approved', { approval_id: approved.id, user_id: uid, ip: req.ip });
+  }
+
+  const deposit = toApprovalResponse(approved).deposit;
+  const built = await buildEscrowAction({
+    uid,
     engagementId: approved.engagement_id,
-    apartmentId: approved.apartment_id,
-    apartmentName: approved.apartment?.name,
-    guestId: approved.user_id,
-    amount: toApprovalResponse(approved).deposit,
+    action: 'agent_deposit',
+    requestHash: approved.id,
+    request: ({ signer, escrow }) => ({
+      path: '/escrow/single-release/fund-escrow',
+      body: { contractId: escrow.contract_id, signer, amount: Number(deposit) },
+      payload: { amount: Number(deposit), approvalId: approved.id },
+    }),
   });
-  return res.status(200).json({ ...toApprovalResponse(approved), status: effectiveStatus(approved) });
+  await setApprovalPendingAction(approved.id, built.pendingActionId);
+
+  return res.status(200).json({
+    unsigned_xdr: built.unsignedXdr,
+    pending_action_id: built.pendingActionId,
+    network_passphrase: built.networkPassphrase,
+    approval: { ...toApprovalResponse(approved), status: 'approved' },
+  });
 });

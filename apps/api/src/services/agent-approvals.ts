@@ -278,3 +278,16 @@ export async function consumeApprovedApproval(engagementId: string): Promise<App
   }
   return used;
 }
+
+/** Records which pending action holds the guest's unsigned deposit XDR. */
+export async function setApprovalPendingAction(id: string, pendingActionId: string): Promise<void> {
+  await hasuraRequest(
+    `mutation SetApprovalPendingAction($id: uuid!, $pendingActionId: uuid!, $now: timestamptz!) {
+       update_agent_approval_requests(
+         where: { id: { _eq: $id } }
+         _set: { pending_action_id: $pendingActionId, updated_at: $now }
+       ) { affected_rows }
+     }`,
+    { id, pendingActionId, now: new Date().toISOString() },
+  );
+}
