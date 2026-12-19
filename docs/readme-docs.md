@@ -10,6 +10,7 @@ transactions built on the Stellar blockchain via TrustlessWork API.
 - [Data Model](./architecture/data-model.md)
 - [Escrow Lifecycle](./architecture/escrow-lifecycle.md)
 - [Host Data Flow](./architecture/host-data-flow.md)
+- [Guest Data Flow](./architecture/guest-data-flow.md)
 - [Multi-Tenant Design](./architecture/multi-tenant.md)
 - [Applied Patterns, Layers, and Decision Filters](./architecture/design-pattern-filters.md)
 
