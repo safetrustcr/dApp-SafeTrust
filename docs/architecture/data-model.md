@@ -1,11 +1,17 @@
 # Data Model
 
-Hasura exposes `safetrust` (core platform) and `hotel_industry`
-(hospitality vertical) as separate sources and tenant identifiers. Both sources
-connect to the same PostgreSQL database through `PG_DATABASE_URL`; their names
-are not PostgreSQL schemas. Most tables, including `public.escrows` and the
-hotel tables, are in the `public` schema. Only
-`hotel_industry.pricing_rules` uses the `hotel_industry` schema.
+Hasura exposes two sources: `safetrust` (core platform) and
+`hotel_industry` (hospitality vertical). Both connect to the same PostgreSQL
+database through `PG_DATABASE_URL` and are kept separate by PostgreSQL schema:
+
+- `safetrust` → PostgreSQL `public` schema (`public.users`,
+  `public.escrows`, `public.apartments`, ...).
+- `hotel_industry` → PostgreSQL `hotel_industry` schema
+  (`hotel_industry.hotels`, `hotel_industry.rooms`,
+  `hotel_industry.reservations`, `hotel_industry.pricing_rules`, ...).
+
+There is no `public.hotels`. See [multi-tenant.md](multi-tenant.md) for the
+tenant topology and root-field naming.
 
 ## Core entity relationships
 
