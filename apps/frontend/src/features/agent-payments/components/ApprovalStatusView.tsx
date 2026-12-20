@@ -42,8 +42,15 @@ export function ApprovalStatusView({
   // when the request settles, so the nodes have to come from React's callback
   // refs rather than from a stale `.current`.
   const [declineButton, setDeclineButton] = React.useState<HTMLButtonElement | null>(null);
+  const [approveButton, setApproveButton] = React.useState<HTMLButtonElement | null>(null);
   const [settled, setSettled] = React.useState<HTMLDivElement | null>(null);
+  const [approvingStatus, setApprovingStatus] = React.useState<HTMLDivElement | null>(null);
+  const [expiredNote, setExpiredNote] = React.useState<HTMLParagraphElement | null>(null);
   const wasConfirming = React.useRef(false);
+  const wasApproving = React.useRef(false);
+  const wasSettled = React.useRef(false);
+
+  const isSettled = phase === "approved" || phase === "declined";
 
   // Both buttons are gone once the request settles, so focus moves to the
   // outcome message instead of falling back to <body>.
@@ -53,6 +60,34 @@ export function ApprovalStatusView({
     }
   }, [phase, settled]);
 
+  // Approving unmounts the Approve button that was just activated, so focus
+  // moves to the waiting state and the pause is announced from a real element.
+  React.useEffect(() => {
+    if (phase === "approving") {
+      approvingStatus?.focus();
+    }
+  }, [phase, approvingStatus]);
+
+  // The demo pause can outlast the window, which returns the phase to pending
+  // with the buttons still unmounted. Focus the expired note for that
+  // transition only; a fixture that was already expired on load must not steal
+  // focus. The note's own tabIndex makes it a valid target.
+  React.useEffect(() => {
+    if (wasApproving.current && phase === "pending" && isExpired) {
+      expiredNote?.focus();
+    }
+    wasApproving.current = phase === "approving";
+  }, [phase, isExpired, expiredNote]);
+
+  // "Run the demo again" unmounts itself. Focus returns to Approve so a
+  // keyboard user restarts from the card instead of <body>.
+  React.useEffect(() => {
+    if (wasSettled.current && phase === "pending" && !isExpired) {
+      approveButton?.focus();
+    }
+    wasSettled.current = isSettled;
+  }, [phase, isExpired, isSettled, approveButton]);
+
   // Escape or "Keep request" closes the dialog; the trigger takes focus back
   // so the keyboard user is not dropped at the top of the page.
   React.useEffect(() => {
@@ -61,8 +96,6 @@ export function ApprovalStatusView({
     }
     wasConfirming.current = isConfirmingDecline;
   }, [isConfirmingDecline, declineButton]);
-
-  const isSettled = phase === "approved" || phase === "declined";
 
   return (
     <div className={className}>
@@ -75,13 +108,16 @@ export function ApprovalStatusView({
         onApprove={approve}
         onDecline={requestDecline}
         declineButtonRef={setDeclineButton}
+        approveButtonRef={setApproveButton}
         settledRef={setSettled}
       />
 
       {phase === "approving" && (
         <div
+          ref={setApprovingStatus}
           role="status"
           aria-live="polite"
+          tabIndex={-1}
           className="mt-4 flex items-start gap-3 rounded-2xl border border-primary/40 bg-primary/5 p-4"
         >
           <Loader2
@@ -111,8 +147,12 @@ export function ApprovalStatusView({
 
       {!canApprove && phase === "pending" && isExpired && (
         <p
+          ref={setExpiredNote}
           id="approval-expired-note"
-          className="mt-3 text-xs text-muted-foreground"
+          role="status"
+          // Focus target after an approval attempt ends past the deadline.
+          tabIndex={-1}
+          className="mt-3 text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Nothing was paid. Expired requests cannot be approved.
         </p>

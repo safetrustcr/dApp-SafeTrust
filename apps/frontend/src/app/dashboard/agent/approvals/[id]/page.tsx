@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ApprovalStatusView } from "@/features/agent-payments/components/ApprovalStatusView";
 import { APPROVALS_PATH } from "@/features/agent-payments/components/AgentActivityView";
@@ -23,24 +24,10 @@ export default async function ApprovalPage({ params }: ApprovalPageProps) {
   const { id } = await params;
   const request = getDemoApprovalRequest(id);
 
-  if (!request) {
-    return (
-      <main className="mx-auto w-full max-w-2xl px-4 py-10">
-        <h1 className="text-xl font-semibold">Approval not found</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          There is no approval request with the id {id}. It may have already
-          been handled.
-        </p>
-        <Link
-          href={APPROVALS_PATH}
-          className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Back to approvals
-        </Link>
-      </main>
-    );
-  }
+  // A real 404 instead of a 200 page that happens to say "not found", so
+  // crawlers and uptime checks see the unknown id for what it is. The copy
+  // lives in ./not-found.tsx.
+  if (!request) notFound();
 
   return (
     <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-6 sm:py-8">
