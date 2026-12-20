@@ -1,7 +1,14 @@
-import { redirect } from "next/navigation";
+import { Suspense } from "react";
+import { BookingLoading, BookingPage } from "@/components/hotels/booking/BookingParts";
+import { HotelDetails } from "@/components/hotels/booking/HotelDetails";
 
-export default async function RemovedHotelDetailRoutePage({ params }: { params: Promise<{ id: string }> }) {
-  // Preserve old /hotel/:id links by opening the hotel booking details page.
+export default async function HotelPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  redirect(`/dashboard/hotel/details?hotelId=${encodeURIComponent(id)}`);
+  return (
+    <BookingPage>
+      <Suspense fallback={<BookingLoading label="Loading hotel…" />}>
+        <HotelDetails hotelId={id} />
+      </Suspense>
+    </BookingPage>
+  );
 }

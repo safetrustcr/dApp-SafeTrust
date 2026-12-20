@@ -24,7 +24,7 @@ graph LR
 
     Escrow --> Deploy["POST /deploy"]
     Escrow --> Fund["POST /fund"]
-    Escrow --> MilestoneStatus["GET /milestone-status"]
+    Escrow --> MilestoneStatus["POST /milestone-status"]
     Escrow --> ReleaseFunds["POST /release-funds"]
     Escrow --> Dispute["POST /dispute"]
     Escrow --> StatusStream["GET /status-stream (SSE)"]
@@ -48,7 +48,7 @@ graph LR
 |---|---|---|---|
 | `POST` | `/api/escrow/deploy` | Firebase token | Deploy Soroban escrow, returns unsignedXDR |
 | `POST` | `/api/escrow/fund` | Firebase token | Submit signed fund transaction |
-| `GET` | `/api/escrow/milestone-status` | Firebase token | Get milestone status from TrustlessWork |
+| `POST` | `/api/escrow/milestone-status` | Firebase token | Host marks the stay completed, returns unsignedXdr |
 | `POST` | `/api/escrow/release-funds` | Firebase token | Release funds to host |
 | `GET` | `/api/escrow/status-stream` | Firebase token | SSE stream for real-time escrow status |
 

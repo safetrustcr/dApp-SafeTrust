@@ -20,6 +20,7 @@ function makeRequest(url: string, cookies: Record<string, string> = {}) {
     url,
     nextUrl: {
       pathname: new URL(url).pathname,
+      search: new URL(url).search,
       searchParams: new URL(url).searchParams,
     },
     cookies: {
@@ -40,6 +41,69 @@ beforeEach(() => {
 });
 
 describe('middleware', () => {
+  it('sends legacy suggestions links to the public page, signed out, keeping the query', async () => {
+    const response = await middleware(
+      makeRequest('http://localhost/dashboard/guest/suggestions?selected=second-uuid'),
+    );
+    expect(response.status).toBe(307);
+    const url = new URL(response.headers.get('Location')!);
+    expect(url.pathname).toBe('/suggestions');
+    expect(url.searchParams.get('selected')).toBe('second-uuid');
+  });
+
+  it('sends hosts on legacy suggestions links to the public page too', async () => {
+    const response = await middleware(
+      makeRequest('http://localhost/dashboard/guest/suggestions?selected=a', {
+        'firebase-token': FAKE_JWT,
+        'user-role': 'host',
+      }),
+    );
+    expect(new URL(response.headers.get('Location')!).pathname).toBe('/suggestions');
+    expect(mockFetchUserRole).not.toHaveBeenCalled();
+  });
+
+  it('keeps the query of a protected page through login', async () => {
+    const response = await middleware(
+      makeRequest('http://localhost/dashboard/escrow?tab=open'),
+    );
+    const url = new URL(response.headers.get('Location')!);
+    expect(url.searchParams.get('redirect')).toBe('/dashboard/escrow?tab=open');
+  });
+
+  it('sends a signed-in user on /login to a same-site next page', async () => {
+    const response = await middleware(
+      makeRequest('http://localhost/login?next=%2Fapartment%2Fa%2Fescrow%2Fcreate', {
+        'firebase-token': FAKE_JWT,
+      }),
+    );
+    const url = new URL(response.headers.get('Location')!);
+    expect(url.origin).toBe('http://localhost');
+    expect(url.pathname).toBe('/apartment/a/escrow/create');
+  });
+
+  it.each(['%2F%09%2Fevil.example', '%2F%0A%2Fevil.example', '%2F%0D%2Fevil.example'])(
+    'never follows a next page hidden behind a control character (%s)',
+    async (next) => {
+      const response = await middleware(
+        makeRequest(`http://localhost/login?next=${next}`, { 'firebase-token': FAKE_JWT }),
+      );
+      const url = new URL(response.headers.get('Location')!);
+      expect(url.origin).toBe('http://localhost');
+      expect(url.pathname).toBe('/dashboard');
+    },
+  );
+
+  it('never follows a next page on another origin', async () => {
+    const response = await middleware(
+      makeRequest('http://localhost/login?next=%2F%2Fevil.example', {
+        'firebase-token': FAKE_JWT,
+      }),
+    );
+    const url = new URL(response.headers.get('Location')!);
+    expect(url.origin).toBe('http://localhost');
+    expect(url.pathname).toBe('/dashboard');
+  });
+
   it('unauthenticated user on /dashboard redirects to /login', async () => {
     const request = makeRequest('http://localhost/dashboard');
     const response = await middleware(request);

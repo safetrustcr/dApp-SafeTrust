@@ -1,51 +1,43 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Bell } from "lucide-react";
+import type { NotificationData } from "@/components/dashboard/RoleEscrowDashboard";
+import { useEscrowNotifications } from "@/hooks/use-escrow-notifications";
 import { NotificationItem } from "@/components/dashboard/NotificationItem";
 import { BrowserNotificationsCard } from "@/components/settings/BrowserNotificationsCard";
 
-// TODO: replace with real Hasura query once public.notifications table is created
-const MOCK_NOTIFICATIONS = [
-  {
-    id: "1",
-    type: "success" as const,
-    title: "Escrow funded",
-    message: "Your escrow ST-1-1714000000000 has been funded.",
-    timestamp: "Today at 10:22 AM",
-    read: false,
-  },
-  {
-    id: "2",
-    type: "info" as const,
-    title: "Bid accepted",
-    message: "Your bid on La Sabana house was accepted.",
-    timestamp: "Yesterday at 3:15 PM",
-    read: true,
-  },
-  {
-    id: "3",
-    type: "warning" as const,
-    title: "Action required",
-    message: "Sign the escrow contract before it expires.",
-    timestamp: "May 30 at 9:00 AM",
-    read: false,
-  },
-];
+type ItemType = "info" | "success" | "warning";
+
+const PRESENTATION: Record<NotificationData["type"], { type: ItemType; title: string }> = {
+  payment: { type: "success", title: "Payment" },
+  milestone: { type: "info", title: "Escrow update" },
+  alert: { type: "warning", title: "Action required" },
+};
+
+const formatTimestamp = (timestamp: string) => {
+  const date = new Date(timestamp);
+  return isNaN(date.getTime()) ? "—" : date.toLocaleString();
+};
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS);
+  // The same live source as the escrow dashboard, whose links lead here.
+  const { notifications: live, loading, error, refetch } = useEscrowNotifications();
+  // Read state stays on this page until notifications are stored server-side.
+  const [readIds, setReadIds] = useState<ReadonlySet<string>>(() => new Set());
 
+  const notifications = useMemo(
+    () => live.map((n) => ({ ...n, read: n.read || readIds.has(n.id) })),
+    [live, readIds],
+  );
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const markAllRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setReadIds(new Set(live.map((n) => n.id)));
   };
 
   const markRead = (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+    setReadIds((prev) => new Set(prev).add(id));
   };
 
   return (
@@ -73,7 +65,26 @@ export default function NotificationsPage() {
 
       <hr className="border-gray-700" />
 
-      {notifications.length === 0 && (
+      {loading && notifications.length === 0 && (
+        <p role="status" className="py-16 text-center text-sm text-gray-400">
+          Loading notifications…
+        </p>
+      )}
+
+      {error && notifications.length === 0 && (
+        <div role="alert" className="flex flex-col items-center gap-3 py-16">
+          <p className="text-sm text-gray-400">We couldn&apos;t load your notifications.</p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="text-sm font-medium text-primary hover:text-primary/80"
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {!loading && !error && notifications.length === 0 && (
         <div className="flex flex-col items-center justify-center py-16 space-y-3">
           <Bell className="h-10 w-10 text-gray-600" />
           <p className="text-sm font-medium text-gray-400">No notifications yet</p>
@@ -86,10 +97,10 @@ export default function NotificationsPage() {
           {notifications.map((n) => (
             <NotificationItem
               key={n.id}
-              type={n.type}
-              title={n.title}
+              type={PRESENTATION[n.type].type}
+              title={PRESENTATION[n.type].title}
               message={n.message}
-              timestamp={n.timestamp}
+              timestamp={formatTimestamp(n.timestamp)}
               read={n.read}
               onClick={() => markRead(n.id)}
             />

@@ -5,13 +5,12 @@ import { useQuery } from '@apollo/client';
 import { GET_ESCROW_BY_ANY_ID } from '@/graphql/queries/escrow-queries';
 import type { EscrowStatus } from '@/components/dashboard/EscrowStatusBadge';
 import { truncateStellarAddress } from '@/lib/utils';
-import { getErrorMessages } from '@/lib/trustlesswork-errors';
-import { postEscrowApi } from '@/lib/api/escrow';
 import { useActiveWallet } from '@/hooks/use-active-wallet';
 import { useState, useCallback, useEffect, type CSSProperties, ReactNode } from 'react';
 import { useEscrowAction } from '@/hooks/use-escrow-action';
 import { useHotelEscrowResource } from '@/hooks/use-hotel-escrow-resource';
 import { useEscrowStream } from '@/hooks/use-escrow-stream';
+import { resolveEscrowWalletRoles } from '@/lib/escrow/roles';
 import Image from '@/components/ui/image';
 import {
   Bell,
@@ -26,6 +25,11 @@ import {
 } from 'lucide-react';
 import { EscrowPendingView } from '@/components/escrow/views/EscrowPendingView';
 import { EscrowStatusView } from '@/components/escrow/views/EscrowStatusView';
+import { WalletSigningStatus } from '@/components/escrow/WalletSigningStatus';
+import { OpenDisputePanel } from '@/components/escrow/dispute/OpenDisputePanel';
+import { DisputeReasonCard, DisputeResolverPanel } from '@/components/escrow/dispute/DisputeResolverPanel';
+import { getDisputeDetails, type DisputeDetails } from '@/lib/api/escrow';
+import { checkDisputeSplit } from '@/lib/dispute-split';
 
 type InvoiceApartment = {
   name: string | null;
@@ -45,11 +49,12 @@ type ViewConfig = {
 };
 
 type TrustlessWorkEscrowRecord = {
+  contract_id?: string | null;
   approver?: string | null;
   marker?: string | null;
   releaser?: string | null;
   resolver?: string | null;
-  milestones?: Array<{ milestoneId?: string | null; status?: string | null }>;
+  milestones?: Array<{ milestoneId?: string | null; status?: string | null; evidence?: string | null }>;
 };
 
 type EscrowRecord = {
@@ -63,6 +68,7 @@ type EscrowRecord = {
   sender_address?: string | null;
   receiver_address?: string | null;
   resolution_notes?: string | null;
+  check_out?: string | null;
   tenant_wallet?: {
     user?: {
       first_name?: string | null;
@@ -78,6 +84,9 @@ type EscrowRecord = {
     image_urls?: string[] | null;
     description?: string | null;
     price?: number | null;
+    check_out?: string | null;
+    available_from?: string | null;
+    available_until?: string | null;
     owner?: {
       id?: string | null;
       first_name?: string | null;
@@ -868,24 +877,32 @@ function ReleasedView({ escrow }: { escrow?: EscrowRecord | null }) {
 
 type EscrowAction = 'fund' | 'milestone' | 'approve' | 'release' | 'dispute' | 'resolve';
 
+/** What WalletSigningStatus says is happening for each action. */
+const ACTION_PROGRESS_LABELS: Record<EscrowAction, string> = {
+  fund: 'Funding escrow',
+  milestone: 'Marking milestone completed',
+  approve: 'Approving milestone',
+  release: 'Releasing funds',
+  dispute: 'Opening dispute',
+  resolve: 'Resolving dispute',
+};
+
 function EscrowActionButton({
   action,
   status,
   isLoading,
-  loadingMessage,
   onClick,
   children,
 }: {
   action: EscrowAction;
   status: EscrowStatus;
   isLoading: boolean;
-  loadingMessage: string;
   onClick: () => void;
   children?: ReactNode;
 }) {
   const buttonConfig: Record<EscrowAction, { label: string; color: string; hoverColor: string }> = {
     fund: { label: 'Fund Escrow', color: '#f97316', hoverColor: '#ea580c' },
-    milestone: { label: 'Mark Completed', color: '#22c55e', hoverColor: '#16a34a' },
+    milestone: { label: 'Mark stay completed', color: '#22c55e', hoverColor: '#16a34a' },
     approve: { label: 'Approve Milestone', color: '#0ea5e9', hoverColor: '#0284c7' },
     release: { label: 'Release Funds', color: '#6366f1', hoverColor: '#4f46e5' },
     dispute: { label: 'Open Dispute', color: '#dc2626', hoverColor: '#b91c1c' },
@@ -909,6 +926,7 @@ function EscrowActionButton({
         type="button"
         onClick={onClick}
         disabled={isLoading}
+        aria-busy={isLoading}
         style={{
           border: 'none',
           backgroundColor: isLoading ? '#9ca3af' : config.color,
@@ -924,14 +942,8 @@ function EscrowActionButton({
           transition: 'all 0.2s',
         }}
       >
-        {isLoading ? (
-          <>
-            <Loader2 size={16} className="animate-spin" />
-            {loadingMessage}
-          </>
-        ) : (
-          config.label
-        )}
+        {isLoading && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
+        {config.label}
       </button>
     </div>
   );
@@ -944,13 +956,17 @@ export default function EscrowDetailView({
   params: { id: string; escrowId: string };
   bookingKind?: "apartment" | "hotel-room";
 }) {
-  const { address, walletType, isReady, signAndSubmit } = useActiveWallet();
-  const { execute, actioning, phase, actionError, conflict } = useEscrowAction();
-  const [actionLoading, setActionLoading] = useState<EscrowAction | null>(null);
-  const [loadingMessage, setLoadingMessage] = useState('');
+  const { address, walletType, isReady } = useActiveWallet();
+  const { execute, retry, actioning, status: signingStatus, error: signingError, conflict } = useEscrowAction();
+  // Which action WalletSigningStatus is reporting on (the latest one started).
+  const [activeAction, setActiveAction] = useState<EscrowAction | null>(null);
   const [errorMessages, setErrorMessages] = useState<string[]>([]);
-  const [approverFunds, setApproverFunds] = useState(0);
-  const [receiverFunds, setReceiverFunds] = useState(0);
+  // Resolver split, kept as typed text so 7-decimal amounts are never rounded.
+  const [guestAmount, setGuestAmount] = useState('');
+  const [hostAmount, setHostAmount] = useState('');
+  const [disputeDetails, setDisputeDetails] = useState<DisputeDetails | null>(null);
+  const [disputeDetailsFailed, setDisputeDetailsFailed] = useState(false);
+  const [completionNote, setCompletionNote] = useState('');
 
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(params.escrowId);
 
@@ -1014,19 +1030,15 @@ export default function EscrowDetailView({
   const matches = (candidate?: string | null) =>
     Boolean(address && candidate && address.toLowerCase() === candidate.toLowerCase());
 
-  // Authoritative Trustless Work role wins; legacy address is only a fallback.
-  const isApprover = trustlessWorkEscrow?.approver
-    ? matches(trustlessWorkEscrow.approver)
-    : matches(escrow?.sender_address);
-  const isMarker = trustlessWorkEscrow?.marker
-    ? matches(trustlessWorkEscrow.marker)
-    : matches(escrow?.receiver_address);
-  const isReleaseSigner = trustlessWorkEscrow?.releaser
-    ? matches(trustlessWorkEscrow.releaser)
-    : matches(platformAddress);
-  const isResolver = trustlessWorkEscrow?.resolver
-    ? matches(trustlessWorkEscrow.resolver)
-    : isReleaseSigner;
+  const escrowRoleWallets = resolveEscrowWalletRoles(trustlessWorkEscrow, {
+    senderAddress: escrow?.sender_address,
+    receiverAddress: escrow?.receiver_address,
+    platformAddress,
+  });
+  const isApprover = matches(escrowRoleWallets.approver);
+  const isMarker = matches(escrowRoleWallets.serviceProvider);
+  const isReleaseSigner = matches(escrowRoleWallets.releaseSigner);
+  const isResolver = matches(escrowRoleWallets.disputeResolver);
 
   const canFund = status === 'created';
   const canMarkMilestone = status === 'funded';
@@ -1035,21 +1047,54 @@ export default function EscrowDetailView({
   const canResolve = status === 'disputed';
   const checkInMilestone = trustlessWorkEscrow?.milestones?.find((milestone) => milestone.milestoneId === 'check_in');
 
+  const isHotelEscrow =
+    bookingKind === "hotel-room" || Boolean(escrow?.engagement_id?.startsWith('hotel:'));
+  const checkOutDate =
+    escrow?.check_out ?? escrow?.apartment?.check_out ?? escrow?.apartment?.available_until;
+  const isHotelMilestoneReady =
+    !isHotelEscrow || !checkOutDate || new Date() >= new Date(checkOutDate);
+
   const showFundButton = canFund && isApprover;
-  const showMilestoneButton = canMarkMilestone && isMarker && checkInMilestone?.status === 'pending';
+  const showMilestoneButton =
+    canMarkMilestone && isMarker && checkInMilestone?.status === 'pending' && isHotelMilestoneReady;
   const showApproveButton = canMarkMilestone && isApprover && checkInMilestone?.status === 'completed';
   const showReleaseButton = canRelease && isReleaseSigner;
-  // Either party may open a dispute; the resolver (platform) never may.
-  const showDisputeButton = canDispute && (isApprover || isMarker);
+  // Either party may open a dispute; the resolver (platform) never may, and the contract rejects it.
+  const showDisputeButton = canDispute && (isApprover || isMarker) && !isResolver;
   const showResolveButton = canResolve && isResolver;
 
-  const phaseMessage = phase === 'building'
-    ? 'Building transaction...'
-    : phase === 'signing'
-      ? 'Awaiting wallet signature...'
-      : phase === 'submitting'
-        ? 'Submitting transaction...'
-        : 'Processing...';
+  // While disputed: the reason the party gave and the on-chain balance to split.
+  const disputeEngagementId = canResolve ? escrow?.engagement_id ?? null : null;
+  useEffect(() => {
+    if (!disputeEngagementId) {
+      setDisputeDetails(null);
+      return;
+    }
+    let cancelled = false;
+    setDisputeDetailsFailed(false);
+    getDisputeDetails(disputeEngagementId)
+      .then((details) => { if (!cancelled) setDisputeDetails(details); })
+      .catch((err) => {
+        console.error('[escrow] dispute details unavailable:', err);
+        if (!cancelled) setDisputeDetailsFailed(true);
+      });
+    return () => { cancelled = true; };
+  }, [disputeEngagementId]);
+
+  const onChainBalance = disputeDetails?.onChainBalance ?? null;
+  const storedAmount = disputeDetails?.amount ?? (disputeDetailsFailed ? escrow?.amount ?? null : null);
+  const splitBalance = onChainBalance ?? storedAmount;
+  const splitBalanceSource: 'on-chain' | 'stored' | null =
+    onChainBalance !== null ? 'on-chain' : storedAmount !== null && storedAmount !== undefined ? 'stored' : null;
+  const disputeSplit = checkDisputeSplit(guestAmount, hostAmount, splitBalance);
+  const openedDispute = disputeDetails?.dispute ?? null;
+  const openedByLabel = openedDispute
+    ? openedDispute.openedBy === escrow?.sender_address
+      ? 'guest'
+      : openedDispute.openedBy === escrow?.receiver_address
+        ? 'host'
+        : null
+    : null;
 
   const handleFundEscrow = useCallback(async () => {
     if (!escrow?.contract_id || !address || !escrow.engagement_id || !escrow.amount || !escrow.receiver_address) {
@@ -1058,6 +1103,7 @@ export default function EscrowDetailView({
     }
 
     setErrorMessages([]);
+    setActiveAction('fund');
     const result = await execute({
       apiRoute: '/api/escrow/fund',
       apiBody: {
@@ -1085,15 +1131,20 @@ export default function EscrowDetailView({
     }
 
     setErrorMessages([]);
+    setActiveAction('milestone');
+    const apiBody: Record<string, unknown> = {
+      contractId: escrow.contract_id,
+      serviceProvider: address,
+      engagementId: escrow.engagement_id,
+      milestoneIndex: 0,
+      newStatus: 'completed',
+    };
+    if (completionNote) {
+      apiBody.newEvidence = completionNote;
+    }
     const result = await execute({
       apiRoute: '/api/escrow/milestone-status',
-      apiBody: {
-        contractId: escrow.contract_id,
-        serviceProvider: address,
-        engagementId: escrow.engagement_id,
-        milestoneIndex: 0,
-        newStatus: 'completed',
-      },
+      apiBody,
       sendTransactionBody: {
         action: 'mark_milestone_completed',
         contractId: escrow.contract_id,
@@ -1104,7 +1155,7 @@ export default function EscrowDetailView({
       },
     });
     if (result) await refetch();
-  }, [escrow, address, execute, refetch]);
+  }, [escrow, address, execute, refetch, completionNote]);
 
   const handleApproveMilestone = useCallback(async () => {
     if (!escrow?.contract_id || !address || !escrow.engagement_id || !escrow.sender_address || !escrow.receiver_address) {
@@ -1113,6 +1164,7 @@ export default function EscrowDetailView({
     }
 
     setErrorMessages([]);
+    setActiveAction('approve');
     const result = await execute({
       apiRoute: '/api/escrow/approve-milestone',
       apiBody: {
@@ -1141,6 +1193,7 @@ export default function EscrowDetailView({
     }
 
     setErrorMessages([]);
+    setActiveAction('release');
     const result = await execute({
       apiRoute: '/api/escrow/release-funds',
       apiBody: {
@@ -1160,17 +1213,20 @@ export default function EscrowDetailView({
     if (result) await refetch();
   }, [escrow, address, execute, refetch]);
 
-  const handleOpenDispute = useCallback(async () => {
+  const handleOpenDispute = useCallback(async (reason: string) => {
     if (!escrow?.contract_id || !address || !escrow.engagement_id || !escrow.sender_address || !escrow.receiver_address) {
       setErrorMessages(['Missing required escrow data to open a dispute.']);
       return;
     }
 
     setErrorMessages([]);
+    setActiveAction('dispute');
     const result = await execute({
       apiRoute: '/api/escrow/dispute',
       apiBody: {
         engagementId: escrow.engagement_id,
+        // Stored by apps/api with the action and shown to the parties and the resolver.
+        reason,
       },
       sendTransactionBody: {
         action: 'dispute',
@@ -1189,50 +1245,45 @@ export default function EscrowDetailView({
       return;
     }
 
-    if (approverFunds + receiverFunds !== escrow.amount) {
-      setErrorMessages([`Approver funds + receiver funds must equal the escrow amount (${escrow.amount}).`]);
+    // Compared in stroops against the on-chain balance; never a float comparison.
+    if (!disputeSplit.valid) {
+      setErrorMessages([disputeSplit.problem ?? 'The split must add up exactly to the escrow balance.']);
       return;
     }
 
-    setActionLoading('resolve');
-    setLoadingMessage('Building resolution transaction...');
     setErrorMessages([]);
-
-    try {
-      const payload = await postEscrowApi<{ unsignedXdr?: string; networkPassphrase?: string }>('/api/escrow/resolve-dispute', {
-        contractId: escrow.contract_id,
+    setActiveAction('resolve');
+    const result = await execute({
+      apiRoute: '/api/escrow/resolve-dispute',
+      // The API maps each role to the escrow's own address; the browser can't redirect funds.
+      apiBody: {
         engagementId: escrow.engagement_id,
-        disputeResolver: address,
-        distributions: [
-          { address: escrow.sender_address, amount: approverFunds },
-          { address: escrow.receiver_address, amount: receiverFunds },
-        ],
-      });
-
-      const unsignedXdr = payload.unsignedXdr as string | undefined;
-      if (!unsignedXdr) {
-        setErrorMessages(['No unsigned XDR returned from API']);
-        return;
-      }
-
-      setLoadingMessage('Awaiting wallet signature...');
-      await signAndSubmit(unsignedXdr, {
-        networkPassphrase: payload.networkPassphrase,
+        distributions: disputeSplit.distributions,
+      },
+      sendTransactionBody: {
         action: 'resolve_dispute',
         contractId: escrow.contract_id,
         engagementId: escrow.engagement_id,
         senderAddress: escrow.sender_address,
         receiverAddress: escrow.receiver_address,
-      });
+      },
+    });
+    if (result) await refetch();
+  }, [escrow, address, execute, refetch, disputeSplit]);
 
-      setErrorMessages([]);
-    } catch (err) {
-      setErrorMessages(getErrorMessages(err, 'Failed to complete dispute resolution flow.'));
-    } finally {
-      setActionLoading(null);
-      setLoadingMessage('');
+  // Retry repeats the last action with the same idempotency keys; refresh the
+  // escrow on success exactly as the action handlers do. A dispute resolution
+  // depends on the split inputs, so it is rebuilt from the current values and
+  // validated again: the hook reuses the cached XDR only when the split is
+  // unchanged, and a changed split never signs the old distribution.
+  const handleRetry = useCallback(async () => {
+    if (activeAction === 'resolve') {
+      await handleResolveDispute();
+      return;
     }
-  }, [escrow, address, signAndSubmit, approverFunds, receiverFunds]);
+    const result = await retry();
+    if (result) await refetch();
+  }, [retry, refetch, activeAction, handleResolveDispute]);
 
   if (loading && !escrow) {
     return (
@@ -1338,8 +1389,6 @@ export default function EscrowDetailView({
 
         {errorMessages.length > 0 && <ErrorAlert messages={errorMessages} />}
 
-        {actionError && actionError.length > 0 && <ErrorAlert messages={actionError} />}
-
         <div className="responsive-grid" style={{ ...styles.grid, gridTemplateColumns: 'minmax(0, 1.8fr) minmax(15rem, 0.9fr)' }}>
           <div style={styles.leftPanel}>
             <h2 style={{ marginTop: 0, marginBottom: '0.65rem', fontSize: '1rem', fontWeight: 700 }}>
@@ -1359,7 +1408,6 @@ export default function EscrowDetailView({
                 action="fund"
                 status={status}
                 isLoading={actioning}
-                loadingMessage={phaseMessage}
                 onClick={handleFundEscrow}
               />
             )}
@@ -1369,9 +1417,24 @@ export default function EscrowDetailView({
                 action="milestone"
                 status={status}
                 isLoading={actioning}
-                loadingMessage={phaseMessage}
                 onClick={handleMarkCompleted}
-              />
+              >
+                <div style={{ marginBottom: '0.9rem' }}>
+                  <textarea
+                    id="escrow-completion-note"
+                    aria-label="Completion note"
+                    maxLength={500}
+                    placeholder="Optional note for the guest (e.g. check-out instructions or comments)"
+                    value={completionNote}
+                    onChange={(event) => setCompletionNote(event.target.value)}
+                    style={{ ...styles.input, minHeight: '4.5rem', marginBottom: '0.35rem' }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: '#6b7280' }}>
+                    <p style={{ margin: 0 }}>This does not release funds. The guest still needs to approve.</p>
+                    <span aria-live="polite">{completionNote.length}/500</span>
+                  </div>
+                </div>
+              </EscrowActionButton>
             )}
 
             {showApproveButton && (
@@ -1379,9 +1442,22 @@ export default function EscrowDetailView({
                 action="approve"
                 status={status}
                 isLoading={actioning}
-                loadingMessage={phaseMessage}
                 onClick={handleApproveMilestone}
-              />
+              >
+                {checkInMilestone?.evidence && (
+                  <div style={{ marginBottom: '0.9rem', padding: '0.75rem', backgroundColor: '#ffffff', borderRadius: '0.375rem', border: '1px solid #d1d5db' }}>
+                    <p style={{ margin: '0 0 0.35rem', fontSize: '0.8rem', fontWeight: 700, color: '#374151' }}>Host note / evidence:</p>
+                    <p style={{ margin: 0, fontSize: '0.85rem', color: '#4b5563', whiteSpace: 'pre-wrap' }}>{checkInMilestone.evidence}</p>
+                  </div>
+                )}
+              </EscrowActionButton>
+            )}
+
+            {checkInMilestone?.evidence && !showApproveButton && (
+              <div style={{ marginTop: '1rem', padding: '0.9rem', backgroundColor: '#ffffff', borderRadius: '0.375rem', border: '1px solid #e5e7eb' }}>
+                <p style={{ margin: '0 0 0.35rem', fontSize: '0.8rem', fontWeight: 700, color: '#374151' }}>Host note / evidence:</p>
+                <p style={{ margin: 0, fontSize: '0.85rem', color: '#4b5563', whiteSpace: 'pre-wrap' }}>{checkInMilestone.evidence}</p>
+              </div>
             )}
 
             {showReleaseButton && (
@@ -1389,52 +1465,46 @@ export default function EscrowDetailView({
                 action="release"
                 status={status}
                 isLoading={actioning}
-                loadingMessage={phaseMessage}
                 onClick={handleReleaseFunds}
               />
             )}
 
             {showDisputeButton && (
-              <EscrowActionButton
-                action="dispute"
-                status={status}
+              <OpenDisputePanel
                 isLoading={actioning}
-                loadingMessage={phaseMessage}
-                onClick={handleOpenDispute}
+                onSubmit={(reason) => void handleOpenDispute(reason)}
+              />
+            )}
+
+            {canResolve && openedDispute && (
+              <DisputeReasonCard
+                reason={openedDispute.reason}
+                openedByLabel={openedByLabel}
+                openedAt={openedDispute.openedAt}
               />
             )}
 
             {showResolveButton && (
-              <EscrowActionButton
-                action="resolve"
-                status={status}
-                isLoading={actionLoading === 'resolve'}
-                loadingMessage={loadingMessage}
-                onClick={handleResolveDispute}
-              >
-                <div style={{ display: 'grid', gap: '0.6rem', marginBottom: '0.9rem' }}>
-                  <label style={{ fontSize: '0.82rem', color: '#374151' }}>
-                    Approver funds
-                    <input
-                      type="number"
-                      min={0}
-                      value={approverFunds}
-                      onChange={(event) => setApproverFunds(Number(event.target.value))}
-                      style={{ ...styles.input, minHeight: 'auto', marginTop: '0.3rem' }}
-                    />
-                  </label>
-                  <label style={{ fontSize: '0.82rem', color: '#374151' }}>
-                    Receiver funds
-                    <input
-                      type="number"
-                      min={0}
-                      value={receiverFunds}
-                      onChange={(event) => setReceiverFunds(Number(event.target.value))}
-                      style={{ ...styles.input, minHeight: 'auto', marginTop: '0.3rem' }}
-                    />
-                  </label>
-                </div>
-              </EscrowActionButton>
+              <DisputeResolverPanel
+                balance={splitBalance === null || splitBalance === undefined ? null : String(splitBalance)}
+                balanceSource={splitBalanceSource}
+                guestAmount={guestAmount}
+                hostAmount={hostAmount}
+                onGuestAmountChange={setGuestAmount}
+                onHostAmountChange={setHostAmount}
+                split={disputeSplit}
+                isLoading={actioning}
+                onSubmit={() => void handleResolveDispute()}
+              />
+            )}
+
+            {activeAction && (
+              <WalletSigningStatus
+                phase={signingStatus}
+                action={ACTION_PROGRESS_LABELS[activeAction]}
+                error={signingError}
+                onRetry={() => void handleRetry()}
+              />
             )}
 
             {!isReady && (canFund || canMarkMilestone || canRelease || canDispute || canResolve) && (

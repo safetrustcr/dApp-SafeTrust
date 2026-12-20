@@ -9,9 +9,9 @@ import { getAuthenticatedApi } from '@/lib/api/client';
 import { auth } from '@/lib/firebase';
 import { WalletNetwork } from '@creit.tech/stellar-wallets-kit';
 
-import { signerFor, type WalletProvider } from './signers';
+import { setPollarClient, signerFor, type WalletProvider } from './signers';
 import { WalletRejectedError } from './errors';
-export { WalletRejectedError, PollarSigningUnsupportedError } from './errors';
+export { WalletRejectedError } from './errors';
 
 export type WalletBridge = {
   status: 'disconnected' | 'connecting' | 'connected' | 'unsupported';
@@ -213,6 +213,8 @@ export function useWalletBridge(): WalletBridge {
       if (resolvedProvider === 'wallets-kit') {
         if (!stellarWalletId) throw new Error('Reconnect your Stellar wallet before signing');
         getWalletKit().setWallet(stellarWalletId);
+      } else if (resolvedProvider === 'pollar' && pollar.getClient) {
+        setPollarClient(pollar.getClient());
       }
       return signer.sign(unsignedXdr, {
         address: resolvedAddress,
@@ -221,7 +223,7 @@ export function useWalletBridge(): WalletBridge {
         networkPassphrase: networkPassphrase || process.env.STELLAR_NETWORK_PASSPHRASE || WalletNetwork.TESTNET,
       });
     },
-    [resolvedAddress, resolvedProvider, stellarWalletId],
+    [resolvedAddress, resolvedProvider, stellarWalletId, pollar],
   );
 
   return {

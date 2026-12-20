@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../hasura.js', () => ({ hasuraRequest: vi.fn() }));
 import { hasuraRequest } from '../hasura.js';
-import { getHotelReservationEscrowTerms, hotelBookingView, type HotelReservation } from '../hotel-reservation-escrow.js';
+import { confirmPaidReservation, getHotelReservationEscrowTerms, holdRoomForSubmission, hotelBookingView, type HotelReservation } from '../hotel-reservation-escrow.js';
 
 const ID = '550e8400-e29b-41d4-a716-446655440001';
 const GUEST = `G${'A'.repeat(55)}`;
@@ -46,7 +46,41 @@ describe('hotel reservation escrow resolver', () => {
     reservation.room!.hotel.owner.wallets = [];
     await expect(getHotelReservationEscrowTerms(ID, 'guest')).rejects.toMatchObject({ code: 'HOST_WALLET_MISSING' });
   });
+  it('lets only the account that booked pay, even with the right wallet', async () => {
+    reservation.guest = { firebase_uid: 'guest' };
+    await expect(getHotelReservationEscrowTerms(ID, 'guest', GUEST)).resolves.toMatchObject({ amount: 240 });
+    await expect(getHotelReservationEscrowTerms(ID, 'other', GUEST)).rejects.toMatchObject({ code: 'RESERVATION_NOT_YOURS' });
+  });
   it('rejects malformed IDs before the reservation lookup', async () => {
     await expect(getHotelReservationEscrowTerms('room-1', 'guest')).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('paying before the hold runs out', () => {
+  it('lets a live hold through, and stops a lost one', async () => {
+    vi.mocked(hasuraRequest).mockResolvedValueOnce({ live: { affected_rows: 1 } } as never);
+    await expect(holdRoomForSubmission(`hotel:${ID}`)).resolves.toBeUndefined();
+    vi.mocked(hasuraRequest).mockResolvedValueOnce({ live: { affected_rows: 0 } } as never);
+    await expect(holdRoomForSubmission(`hotel:${ID}`)).rejects.toMatchObject({ code: 'RESERVATION_HOLD_EXPIRED' });
+  });
+
+  it('ignores apartment escrows', async () => {
+    vi.mocked(hasuraRequest).mockClear();
+    await holdRoomForSubmission('rental:1:uid');
+    await confirmPaidReservation('rental:1:uid');
+    expect(hasuraRequest).not.toHaveBeenCalled();
+  });
+
+  it('marks a payment for a room another guest has for refund', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(hasuraRequest).mockClear();
+    vi.mocked(hasuraRequest).mockRejectedValueOnce(new Error('violates exclusion constraint "reservations_room_date_overlap"'));
+    await confirmPaidReservation(`hotel:${ID}`);
+    expect(vi.mocked(hasuraRequest).mock.calls[1][0]).toContain('REFUND_DUE');
+  });
+
+  it('does not hide other database errors', async () => {
+    vi.mocked(hasuraRequest).mockRejectedValueOnce(new Error('down'));
+    await expect(confirmPaidReservation(`hotel:${ID}`)).rejects.toThrow('down');
   });
 });

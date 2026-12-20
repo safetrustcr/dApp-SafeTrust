@@ -45,7 +45,7 @@ describe('escrow reconciliation push delivery', () => {
           }],
         };
       }
-      if (query.includes('EscrowStatus')) return { escrows: [{ status: 'created' }], trustless_work_escrows: [] };
+      if (query.includes('EscrowStatus')) return { escrows: [{ status: 'created' }], trustlessWorkEscrows: [] };
       if (query.includes('mutation ApplyEscrowTransition')) {
         return { insert_messages_one: insertedMessage };
       }

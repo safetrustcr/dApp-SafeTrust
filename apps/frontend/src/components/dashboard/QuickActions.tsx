@@ -7,13 +7,13 @@ import {
   FileText,
   Users,
   Building2,
-  HelpCircle,
   Zap,
   Bell,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
+import { DashboardGlassCard as Card } from './ui/DashboardGlassCard';
 
 type Action = {
   title: string;
@@ -92,48 +92,32 @@ const NOTIFICATIONS_ACTION: Action = {
   route: '/dashboard/notifications',
 };
 
-const HELP_ACTION: Action = {
-  title: 'Get Help',
-  description: 'Contact support or view help docs',
-  icon: HelpCircle,
-  route: '/dashboard/notifications',
-};
-
-interface ActionButtonProps {
-  action: Action;
-  variant?: 'outline' | 'ghost';
-  onClick: () => void;
-}
-
-function ActionButton({ action, variant = 'outline', onClick }: ActionButtonProps) {
-  return (
-    <Button
-      variant={variant}
-      className="w-full justify-start h-auto py-3 px-4 dark:border-gray-700 dark:hover:bg-gray-800 transition-all duration-150 hover:shadow-sm"
-      onClick={onClick}
-    >
-      <div className="flex items-center space-x-3">
-        <div className="p-1.5 rounded-md bg-primary/10 text-primary dark:bg-primary/20 shrink-0">
-          <action.icon className="h-4 w-4" />
-        </div>
-        <div className="text-left min-w-0">
-          <div className="font-medium dark:text-white text-sm">{action.title}</div>
-          <div className="text-xs text-muted-foreground truncate">
-            {action.description}
-          </div>
-        </div>
-      </div>
-    </Button>
-  );
-}
-
 interface QuickActionsProps {
   userRole: 'guest' | 'hotel' | 'admin';
 }
 
-export function QuickActions({ userRole }: QuickActionsProps) {
-  const router = useRouter();
+function ActionLink({ action }: { action: Action }) {
+  return (
+    <Link
+      href={action.route}
+      className={cn(
+        'flex w-full items-center gap-3 rounded-lg border border-border px-4 py-3 text-left hover:bg-accent',
+        'transition-shadow duration-150 hover:shadow-sm motion-safe:hover:-translate-y-0.5',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+      )}
+    >
+      <span className="shrink-0 rounded-md bg-primary/10 p-1.5 text-primary dark:bg-primary/20">
+        <action.icon className="h-4 w-4" aria-hidden="true" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-foreground">{action.title}</span>
+        <span className="block truncate text-xs text-muted-foreground">{action.description}</span>
+      </span>
+    </Link>
+  );
+}
 
+export function QuickActions({ userRole }: QuickActionsProps) {
   const actions =
     userRole === 'guest'
       ? GUEST_ACTIONS
@@ -144,35 +128,17 @@ export function QuickActions({ userRole }: QuickActionsProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-sm font-medium dark:text-white flex items-center gap-2">
-          <Zap className="h-4 w-4 text-primary" />
+        <CardTitle className="flex items-center gap-2 text-lg font-semibold">
+          <Zap className="h-5 w-5 text-primary" aria-hidden="true" />
           Quick Actions
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-2">
-          {actions.map((action) => (
-            <ActionButton
-              key={action.route}
-              action={action}
-              variant="outline"
-              onClick={() => router.push(action.route)}
-            />
+      <CardContent>
+        <nav aria-label="Quick actions" className="grid gap-2">
+          {[...actions, NOTIFICATIONS_ACTION].map((action) => (
+            <ActionLink key={action.route} action={action} />
           ))}
-        </div>
-
-        <div className="border-t dark:border-gray-700 pt-4 space-y-2">
-          <ActionButton
-            action={NOTIFICATIONS_ACTION}
-            variant="ghost"
-            onClick={() => router.push(NOTIFICATIONS_ACTION.route)}
-          />
-          <ActionButton
-            action={HELP_ACTION}
-            variant="ghost"
-            onClick={() => router.push(HELP_ACTION.route)}
-          />
-        </div>
+        </nav>
       </CardContent>
     </Card>
   );

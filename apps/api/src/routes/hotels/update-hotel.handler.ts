@@ -2,8 +2,10 @@ import type { Response } from 'express';
 import { validateHotelInput, type HotelInput } from '@safetrust/types';
 import type { AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import {
-  findHotelUserByFirebaseUidOrEmail,
+  findHotelUserByFirebaseUid,
   getHotelById,
+  hasUnsettledReservations,
+  isHotelManager,
   isPlatformAdmin,
   toGeoJSONPoint,
   updateHotel,
@@ -20,7 +22,7 @@ export async function updateHotelHandler(
       return res.status(400).json({ error: 'Hotel ID is required' });
     }
 
-    const { uid, email } = req.user;
+    const { uid } = req.user;
 
     // Check hotel exists
     const hotel = await getHotelById(id);
@@ -32,7 +34,7 @@ export async function updateHotelHandler(
     const isAdmin = (req.user.role === 'admin') || (await isPlatformAdmin(uid));
 
     // Resolve user in hotel_industry
-    const hotelUser = await findHotelUserByFirebaseUidOrEmail(uid, email);
+    const hotelUser = await findHotelUserByFirebaseUid(uid);
 
     // Only platform admins or the owning MANAGER may update
     if (!isAdmin) {
@@ -62,9 +64,25 @@ export async function updateHotelHandler(
       });
     }
 
+    // Only an admin can move a hotel to another manager: it changes who gets paid.
+    const ownerUserId = typeof body.ownerUserId === 'string' ? body.ownerUserId.trim() : '';
+    const changesOwner = ownerUserId !== '' && ownerUserId !== hotel.owner_user_id;
+    if (changesOwner) {
+      if (!isAdmin) {
+        return res.status(403).json({ error: 'Forbidden', message: 'Only platform admins can change the hotel owner' });
+      }
+      if (!(await isHotelManager(ownerUserId))) {
+        return res.status(400).json({ error: 'Choose a registered hotel manager.', errors: { ownerUserId: 'Choose a registered hotel manager.' } });
+      }
+      if (await hasUnsettledReservations(id)) {
+        return res.status(409).json({ code: 'HOTEL_HAS_UNSETTLED_RESERVATIONS', error: 'This hotel has bookings in progress. Change the owner after they are settled.' });
+      }
+    }
+
     // Prepare update payload with allowed fields only (updated_at is maintained by trigger)
     const updatePayload: UpdateHotelDbInput = {};
     if (body.image_urls !== undefined) updatePayload.image_urls = body.image_urls;
+    if (changesOwner) updatePayload.owner_user_id = ownerUserId;
     if (body.name !== undefined) {
       updatePayload.name = body.name.trim();
     }

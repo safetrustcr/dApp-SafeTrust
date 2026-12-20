@@ -58,7 +58,9 @@ export const GET_ALL_APARTMENTS = gql`
       available_until
       owner_id
       coordinates
-      owner {
+      # Guests and signed-out visitors cannot read public.users; owner_profile
+      # exposes only the host's name. Aliased so callers still read owner.
+      owner: owner_profile {
         first_name
         last_name
       }

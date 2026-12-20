@@ -16,6 +16,7 @@ import {
   type EscrowRoles,
 } from '../../services/escrow-authz.js';
 import {
+  expirePendingAction,
   expireStaleActions,
   findLiveAction,
   insertPendingAction,
@@ -82,9 +83,10 @@ export async function buildEscrowAction(opts: {
   engagementId: string;
   action: EscrowAction;
   requireContract?: boolean;
+  requestHash?: string;
   request: (ctx: BuildContext) => BuildRequest | Promise<BuildRequest>;
 }): Promise<BuildResult> {
-  const { uid, engagementId, action, requireContract = true } = opts;
+  const { uid, engagementId, action, requireContract = true, requestHash } = opts;
 
   const ctx = await authorizeEscrowAction(uid, engagementId, action).catch(toApiError);
   if (requireContract && !ctx.escrow.contract_id) {
@@ -101,15 +103,22 @@ export async function buildEscrowAction(opts: {
     if (live.built_for_uid !== uid) {
       throw new ApiError(409, 'ACTION_RESERVED', 'Another participant is already signing this action.');
     }
-    return fromRow(live, true);
+    // Compare on every request: a request without a statement must not reuse an action that stored one.
+    if (live.payload?._requestHash !== requestHash) {
+      await expirePendingAction(live.id);
+    } else {
+      return fromRow(live, true);
+    }
   }
 
   const { path, body, payload = {} } = await opts.request(ctx);
+  // Trustless Work builder endpoints return `unsignedTransaction` per the testnet
+  // Swagger; `unsignedXdr` is accepted as a fallback for older responses.
   const result = await trustlessWorkRequest<{ unsignedXdr?: string; unsignedTransaction?: string }>(path, {
     method: 'POST',
     body,
   });
-  const unsignedXdr = result.unsignedXdr ?? result.unsignedTransaction;
+  const unsignedXdr = result.unsignedTransaction ?? result.unsignedXdr;
   if (!unsignedXdr) {
     throw new ApiError(502, 'TRUSTLESS_WORK_EMPTY_RESPONSE', 'Unable to build the transaction. Try again.', {
       retryable: true,
@@ -136,7 +145,7 @@ export async function buildEscrowAction(opts: {
       unsigned_xdr: unsignedXdr,
       built_for_uid: uid,
       signer_address: ctx.signer,
-      payload,
+      payload: requestHash !== undefined ? { ...payload, _requestHash: requestHash } : payload,
       expires_at: expiresAt,
     });
     return fromRow(row, false);
@@ -144,7 +153,15 @@ export async function buildEscrowAction(opts: {
     // A concurrent build for the same escrow + action won the race: return its XDR.
     if (isUniqueViolation(err)) {
       const winner = await findLiveAction(engagementId, action);
-      if (winner && winner.built_for_uid === uid && winner.status === 'built') return fromRow(winner, true);
+      // Same rule as the main path: reuse the winner only if it was built from the same request.
+      if (
+        winner &&
+        winner.built_for_uid === uid &&
+        winner.status === 'built' &&
+        winner.payload?._requestHash === requestHash
+      ) {
+        return fromRow(winner, true);
+      }
       throw new ApiError(409, 'ACTION_IN_FLIGHT', 'This action is already being processed.');
     }
     throw err;

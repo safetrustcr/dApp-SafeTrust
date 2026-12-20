@@ -269,3 +269,57 @@ export const GET_ESCROW_DASHBOARD_STATS = gql`
     }
   }
 `;
+
+export const GET_ESCROW_BY_APARTMENT_ID = gql`
+  query GetEscrowByApartmentId($apartment_id: uuid!) {
+    escrows(
+      where: { apartment_id: { _eq: $apartment_id } }
+      order_by: { created_at: desc }
+      limit: 1
+    ) {
+      id
+      engagement_id
+      status
+    }
+  }
+`;
+
+export const GET_ESCROW_TRANSACTIONS = gql`
+  query GetEscrowTransactions($engagement_id: String!) {
+    escrow_transactions(
+      where: { engagement_id: { _eq: $engagement_id } }
+      order_by: { created_at: asc }
+    ) {
+      action
+      from_status
+      to_status
+      tx_hash
+      actor_uid
+      created_at
+      source
+    }
+  }
+`;
+
+export const GetEscrowTransactions = GET_ESCROW_TRANSACTIONS;
+
+/**
+ * Dashboard notifications: the latest lifecycle transactions and the caller's
+ * own wallets. Hasura permissions limit both to the signed-in user.
+ */
+export const GET_ESCROW_NOTIFICATIONS = gql`
+  query GetEscrowNotifications($limit: Int!) {
+    escrow_transactions(order_by: { created_at: desc }, limit: $limit) {
+      id
+      engagement_id
+      contract_id
+      action
+      to_status
+      tx_hash
+      created_at
+    }
+    user_wallets {
+      wallet_address
+    }
+  }
+`;

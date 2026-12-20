@@ -31,16 +31,16 @@ export function HotelForm({ mode, hotelId, initialData }: HotelFormProps) {
   const { role, loading: roleLoading } = useHotelRole();
 
   // ── Form State ─────────────────────────────────────────────────────────────
-  const [owners, setOwners] = useState<Array<{ id: string; name: string }>>([]);
-  const [ownerUserId, setOwnerUserId] = useState("");
+  const [owners, setOwners] = useState<Array<{ id: string; name: string; hasWallet?: boolean }>>([]);
+  const [ownerUserId, setOwnerUserId] = useState(initialData?.owner_user_id ?? "");
   const [loadingOwners, setLoadingOwners] = useState(false);
   useEffect(() => {
-    if (mode !== "create" || role !== "admin") return;
+    if (role !== "admin") return;
     let active = true;
     setLoadingOwners(true);
     getHotelOwnerOptions().then((result) => { if (active) setOwners(result); }).catch((error) => { if (active) setGeneralError(error.message); }).finally(() => { if (active) setLoadingOwners(false); });
     return () => { active = false; };
-  }, [mode, role]);
+  }, [role]);
   const [images, setImages] = useState<string[]>(initialData?.images?.map((image) => image.image_url) ?? []);
   const [preparingImages, setPreparingImages] = useState(false);
   const [name, setName] = useState(initialData?.name ?? "");
@@ -70,6 +70,7 @@ export function HotelForm({ mode, hotelId, initialData }: HotelFormProps) {
     if (hotel) {
       setImages(hotel.images?.map((image: { image_url: string }) => image.image_url) ?? []);
       setName(hotel.name ?? "");
+      setOwnerUserId(hotel.owner_user_id ?? "");
       setAddress(hotel.address ?? "");
       setDescription(hotel.description ?? "");
       setLocationArea(hotel.location_area ?? hotel.locationArea ?? "");
@@ -118,7 +119,7 @@ export function HotelForm({ mode, hotelId, initialData }: HotelFormProps) {
     setGeneralError(null);
 
     if (preparingImages || isSubmitting) return;
-    if (mode === "create" && role === "admin" && !ownerUserId) {
+    if (role === "admin" && !ownerUserId) {
       setFieldErrors({ ownerUserId: "Choose a hotel manager as the owner." });
       return;
     }
@@ -140,7 +141,8 @@ export function HotelForm({ mode, hotelId, initialData }: HotelFormProps) {
         latitude: latVal,
         longitude: lngVal,
         image_urls: images,
-        ...(mode === "create" && role === "admin" ? { ownerUserId } : {}),
+        // On edit, sent only when changed: moving a hotel changes who gets paid.
+        ...(role === "admin" && ownerUserId !== (initialData ?? queryData?.hotels_by_pk)?.owner_user_id ? { ownerUserId } : {}),
       };
 
       if (mode === "create") {
@@ -255,7 +257,28 @@ export function HotelForm({ mode, hotelId, initialData }: HotelFormProps) {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-5">
-            {mode === "create" && role === "admin" && <div className="space-y-2"><Label htmlFor="hotel-owner">Hotel owner *</Label><select id="hotel-owner" value={ownerUserId} onChange={(event) => setOwnerUserId(event.target.value)} disabled={loadingOwners || isSubmitting} className="h-10 w-full rounded-md border bg-background px-3 text-sm"><option value="">{loadingOwners ? "Loading hotel managers…" : "Choose a hotel manager"}</option>{owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select>{!loadingOwners && !owners.length && <p className="text-xs text-muted-foreground">Register a hotel manager before assigning this hotel.</p>}{fieldErrors.ownerUserId && <p role="alert" className="text-xs text-destructive">{fieldErrors.ownerUserId}</p>}</div>}
+            {role === "admin" && (
+              <div className="space-y-2">
+                <Label htmlFor="hotel-owner">Hotel owner *</Label>
+                <select
+                  id="hotel-owner"
+                  value={ownerUserId}
+                  onChange={(event) => setOwnerUserId(event.target.value)}
+                  disabled={loadingOwners || isSubmitting}
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                >
+                  <option value="">{loadingOwners ? "Loading hotel managers…" : "Choose a hotel manager"}</option>
+                  {owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
+                </select>
+                {!loadingOwners && !owners.length && <p className="text-xs text-muted-foreground">Register a hotel manager before assigning this hotel.</p>}
+                {owners.find((owner) => owner.id === ownerUserId)?.hasWallet === false && (
+                  <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                    This manager has no Stellar wallet yet, so guests cannot pay for a booking.
+                  </p>
+                )}
+                {fieldErrors.ownerUserId && <p role="alert" className="text-xs text-destructive">{fieldErrors.ownerUserId}</p>}
+              </div>
+            )}
             {/* Hotel Name */}
             <div className="space-y-1.5">
               <Label htmlFor="hotel-name" className="text-sm font-medium">

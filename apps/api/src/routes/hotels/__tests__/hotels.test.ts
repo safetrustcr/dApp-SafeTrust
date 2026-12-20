@@ -360,6 +360,54 @@ describe('PATCH /api/hotels/:id (updateHotelHandler)', () => {
     expect(res._body.message).toBe('You do not have permission to manage this hotel');
   });
 
+  describe('changing the owner', () => {
+    const NEW_OWNER = '550e8400-e29b-41d4-a716-446655440011';
+    const change = async (admin: boolean, ...replies: unknown[]) => {
+      mockHasuraRequest.mockResolvedValueOnce({ hotels_by_pk: MOCK_HOTEL_1 });
+      mockHasuraRequest.mockResolvedValueOnce({ user_roles: admin ? [{ role: { name: 'admin' } }] : [] });
+      mockHasuraRequest.mockResolvedValueOnce({ users: [MOCK_MANAGER_USER] });
+      for (const reply of replies) mockHasuraRequest.mockResolvedValueOnce(reply as never);
+      const res = mockRes();
+      await updateHotelHandler(mockReq({ params: { id: 'hotel-uuid-1' }, body: { ownerUserId: NEW_OWNER } }), res);
+      return res;
+    };
+
+    it('lets an admin move the hotel to another manager', async () => {
+      const res = await change(true,
+        { hotel_users_by_pk: { role: 'MANAGER' } },
+        { reservations: [] },
+        { update_hotels_by_pk: { ...MOCK_HOTEL_1, owner_user_id: NEW_OWNER } },
+      );
+      expect(res._status).toBe(200);
+      expect((mockHasuraRequest.mock.calls[5] as any)[1].set).toEqual({ owner_user_id: NEW_OWNER });
+    });
+
+    it('refuses a manager, even the current owner', async () => {
+      expect((await change(false))._status).toBe(403);
+      expect(mockHasuraRequest).toHaveBeenCalledTimes(3);
+    });
+
+    it('refuses an owner who is not a hotel manager', async () => {
+      expect((await change(true, { hotel_users_by_pk: { role: 'GUEST' } }))._status).toBe(400);
+    });
+
+    it('refuses while a guest booking is unsettled', async () => {
+      const res = await change(true, { hotel_users_by_pk: { role: 'MANAGER' } }, { reservations: [{ id: 'r' }] });
+      expect(res._status).toBe(409);
+      expect(mockHasuraRequest).toHaveBeenCalledTimes(5);
+    });
+  });
+
+  it('never matches the caller by email', async () => {
+    mockHasuraRequest.mockResolvedValueOnce({ hotels_by_pk: MOCK_HOTEL_1 });
+    mockHasuraRequest.mockResolvedValueOnce({ user_roles: [] });
+    mockHasuraRequest.mockResolvedValueOnce({ users: [] });
+    const res = mockRes();
+    await updateHotelHandler(mockReq({ uid: 'intruder', params: { id: 'hotel-uuid-1' }, body: { name: 'X' } }), res);
+    expect(res._status).toBe(403);
+    expect(JSON.stringify(mockHasuraRequest.mock.calls[2][1])).not.toContain('manager1@example.com');
+  });
+
   it('returns 404 if hotel does not exist', async () => {
     mockHasuraRequest.mockResolvedValueOnce({ hotels_by_pk: null });
 

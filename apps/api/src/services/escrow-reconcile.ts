@@ -32,7 +32,17 @@ type EscrowRow = {
   engagement_id?: string | null;
   status?: string | null;
   amount?: string | number | null;
-  trustless_work_escrows?: { status?: string | null }[];
+};
+
+type EscrowSnapshot = EscrowRow & { onChainStatus?: string | null };
+
+/**
+ * The on-chain mirror row, as Hasura exposes it (custom_name: trustlessWorkEscrows).
+ * `escrows` has no relationship to this table, so it is joined on contract_id here.
+ */
+type TrustlessWorkEscrowRow = {
+  contractId?: string | null;
+  status?: string | null;
 };
 
 const TRANSITION_MAP: Record<string, string> = {
@@ -143,7 +153,7 @@ async function getPendingActions(limit = 50): Promise<PendingActionRow[]> {
   return data.escrow_transactions.filter((entry) => typeof entry.tx_hash === 'string' && entry.tx_hash.trim().length > 0);
 }
 
-async function getEscrowSnapshots(limit = 50): Promise<EscrowRow[]> {
+async function getEscrowSnapshots(limit = 50): Promise<EscrowSnapshot[]> {
   const data = await hasuraRequest<{ escrows: EscrowRow[] }>(
     `query ReconcileEscrows($limit: Int!) {
       escrows(order_by: { created_at: asc }, limit: $limit) {
@@ -152,15 +162,38 @@ async function getEscrowSnapshots(limit = 50): Promise<EscrowRow[]> {
         engagement_id
         status
         amount
-        trustless_work_escrows {
-          status
-        }
       }
     }`,
     { limit },
   );
 
-  return data.escrows.filter((row) => row.contract_id && row.contract_id.trim().length > 0);
+  const rows = data.escrows.filter(
+    (row) => row.contract_id && row.contract_id.trim().length > 0,
+  );
+  if (rows.length === 0) return [];
+
+  const contractIds = rows.map((row) => row.contract_id as string);
+  const mirror = await hasuraRequest<{ trustlessWorkEscrows: TrustlessWorkEscrowRow[] }>(
+    `query ReconcileEscrowMirror($contractIds: [String!]!) {
+      trustlessWorkEscrows(where: { contractId: { _in: $contractIds } }) {
+        contractId
+        status
+      }
+    }`,
+    { contractIds },
+  );
+
+  const onChainStatusByContract = new Map<string, string | null>();
+  for (const row of mirror.trustlessWorkEscrows) {
+    if (row.contractId) {
+      onChainStatusByContract.set(row.contractId, row.status ?? null);
+    }
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    onChainStatus: onChainStatusByContract.get(row.contract_id as string) ?? null,
+  }));
 }
 
 async function getCurrentEscrowStatus(contractId?: string | null, engagementId?: string | null): Promise<string> {
@@ -170,7 +203,7 @@ async function getCurrentEscrowStatus(contractId?: string | null, engagementId?:
 
   const data = await hasuraRequest<{
     escrows: { status: string }[];
-    trustless_work_escrows: { status: string }[];
+    trustlessWorkEscrows?: { status: string }[];
   }>(
     `query EscrowStatus($contractId: String, $engagementId: String) {
       escrows(where: {
@@ -181,18 +214,16 @@ async function getCurrentEscrowStatus(contractId?: string | null, engagementId?:
       }, limit: 1) {
         status
       }
-      trustless_work_escrows(where: {
-        _or: [
-          { contractId: { _eq: $contractId } }
-        ]
-      }, limit: 1) {
+      ${contractId
+        ? `trustlessWorkEscrows(where: { contractId: { _eq: $contractId } }, limit: 1) {
         status
-      }
+      }`
+        : ''}
     }`,
-    { contractId, engagementId },
+    { contractId: contractId ?? null, engagementId: engagementId ?? null },
   );
 
-  const nextStatus = data.escrows[0]?.status ?? data.trustless_work_escrows[0]?.status ?? 'created';
+  const nextStatus = data.escrows[0]?.status ?? data.trustlessWorkEscrows?.[0]?.status ?? 'created';
   return nextStatus;
 }
 
@@ -241,7 +272,7 @@ async function applyEscrowStatusTransition(params: {
     ) {
       affected_rows
     }
-    update_trustless_work_escrows(
+    update_trustlessWorkEscrows(
       where: { contractId: { _eq: $contractId } }
       _set: { status: $status }
     ) {
@@ -344,7 +375,7 @@ export async function syncEscrows(): Promise<ReconcileSummary> {
 
   for (const snapshot of snapshots) {
     const explicitStatus = snapshot.status ?? 'created';
-    const onChainStatus = snapshot.trustless_work_escrows?.[0]?.status ?? explicitStatus;
+    const onChainStatus = snapshot.onChainStatus ?? explicitStatus;
     const currentStatus = mapTrustlessWorkStatus(explicitStatus);
     const targetStatus = mapTrustlessWorkStatus(onChainStatus);
 

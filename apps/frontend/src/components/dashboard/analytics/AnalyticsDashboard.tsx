@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { RefreshCw, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -69,7 +69,7 @@ export const AnalyticsDashboard: React.FC = () => {
 
       <div className="relative z-10 space-y-8">
         {/* Header */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6 }}
@@ -87,7 +87,7 @@ export const AnalyticsDashboard: React.FC = () => {
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
             {/* Live Data indicator */}
             <div className="flex items-center gap-2 rounded-md border border-slate-700 bg-slate-800/80 px-3 py-2 backdrop-blur-sm">
-              <motion.div
+              <m.div
                 animate={{ scale: [1, 1.2, 1] }}
                 transition={{ duration: 2, repeat: Infinity }}
                 className="w-2 h-2 bg-green-400 rounded-full"
@@ -116,11 +116,11 @@ export const AnalyticsDashboard: React.FC = () => {
               Refresh
             </Button>
           </div>
-        </motion.div>
+        </m.div>
 
         {/* Loading State */}
         {isLoading && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"
@@ -134,7 +134,7 @@ export const AnalyticsDashboard: React.FC = () => {
                 </div>
               </Card>
             ))}
-          </motion.div>
+          </m.div>
         )}
 
         {/* Metrics Grid */}
@@ -189,7 +189,7 @@ export const AnalyticsDashboard: React.FC = () => {
 
         {/* Empty State */}
         {!isLoading && data.length === 0 && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             className="text-center py-16"
@@ -207,7 +207,7 @@ export const AnalyticsDashboard: React.FC = () => {
                 Refresh Data
               </Button>
             </Card>
-          </motion.div>
+          </m.div>
         )}
       </div>
     </div>

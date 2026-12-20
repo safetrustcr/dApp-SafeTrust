@@ -60,7 +60,7 @@ describe('hotel search', () => {
 
     const link = screen.getByRole('link', { name: 'View Shikara Hotel' });
     expect(link.getAttribute('href')).toBe(
-      '/dashboard/hotel/details?hotelId=hotel-uuid-1&checkIn=2026-12-01&checkOut=2026-12-03',
+      '/hotel/hotel-uuid-1?checkIn=2026-12-01&checkOut=2026-12-03',
     );
     expect(screen.getByText('Heredia Inn')).toBeTruthy();
   });

@@ -7,25 +7,18 @@ type MessageBubbleProps = {
     id: string;
     body: string;
     created_at: string;
-    sender: {
-      id: string;
-      first_name: string;
-      last_name: string;
-      email: string;
-    };
   };
   isOwn: boolean;
+  senderLabel: string;
 };
 
-export function MessageBubble({ message, isOwn }: MessageBubbleProps) {
-  const initials = `${message.sender.first_name[0] ?? ''}${message.sender.last_name[0] ?? ''}`;
-  
+export function MessageBubble({ message, isOwn, senderLabel }: MessageBubbleProps) {
   return (
     <div className={cn("flex w-full mt-2 space-x-3 max-w-xl", isOwn ? "ml-auto justify-end" : "")}>
       {!isOwn && (
         <Avatar className="h-8 w-8">
           <AvatarFallback className="bg-primary text-primary-foreground text-xs">
-            {initials.toUpperCase()}
+            {senderLabel[0]}
           </AvatarFallback>
         </Avatar>
       )}

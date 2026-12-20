@@ -44,16 +44,19 @@ export const Header = ({ onMenuClick }: HeaderProps) => {
         <div className="max-w-7xl mx-auto px-4">
           <div className="flex h-16 items-center gap-3 sm:gap-4">
             <div className="flex min-w-0 items-center gap-2">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="md:hidden"
-                onClick={onMenuClick}
-                aria-label="Toggle navigation menu"
-              >
-                <Menu className="h-6 w-6" />
-                <span className="sr-only">Toggle menu</span>
-              </Button>
+              {/* Only pages with a sidebar (the dashboard) pass a handler. */}
+              {onMenuClick && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="md:hidden"
+                  onClick={onMenuClick}
+                  aria-label="Toggle navigation menu"
+                >
+                  <Menu className="h-6 w-6" />
+                  <span className="sr-only">Toggle menu</span>
+                </Button>
+              )}
 
               <Link
                 href="/"

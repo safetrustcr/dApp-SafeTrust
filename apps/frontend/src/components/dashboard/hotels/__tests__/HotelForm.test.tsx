@@ -77,6 +77,28 @@ describe("HotelForm Component", () => {
     await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ ownerUserId: ownerId })));
   });
 
+  it("lets admins move a hotel to another owner, and warns when they have no wallet", async () => {
+    mockHotelRole.role = "admin";
+    vi.spyOn(api, "getHotelOwnerOptions").mockResolvedValue([
+      { id: "old", name: "Old", hasWallet: true }, { id: "new", name: "New", hasWallet: false },
+    ]);
+    const updateSpy = vi.spyOn(api, "updateHotel").mockResolvedValue({ id: "h" } as Hotel);
+    const hotel = { id: "h", name: "Hotel", address: "San José", owner_user_id: "old" } as Hotel;
+    render(<HotelForm mode="edit" hotelId="h" initialData={hotel} />);
+    await screen.findByRole("option", { name: "New" });
+
+    fireEvent.click(screen.getByTestId("hotel-submit-btn"));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledOnce());
+    expect(updateSpy.mock.calls[0][1]).not.toHaveProperty("ownerUserId");
+    expect(screen.queryByText(/no Stellar wallet/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(/Hotel owner/), { target: { value: "new" } });
+    expect(screen.getByText(/no Stellar wallet/)).toBeTruthy();
+    await waitFor(() => expect((screen.getByTestId("hotel-submit-btn") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("hotel-submit-btn"));
+    await waitFor(() => expect(updateSpy).toHaveBeenLastCalledWith("h", expect.objectContaining({ ownerUserId: "new" })));
+  });
+
   it("submits hotel photo URLs with the hotel details", async () => {
     const createSpy = vi.spyOn(api, "createHotel").mockResolvedValue({ id: "hotel" } as Hotel);
     render(<HotelForm mode="create" />);

@@ -1,0 +1,27 @@
+table:
+  name: host_profiles
+  schema: public
+# Read-only view (migration 1795400000000): public name fields of apartment
+# owners, exposed through apartments.owner_profile.
+select_permissions:
+  - role: guest
+    permission:
+      columns:
+        - id
+        - first_name
+        - last_name
+      filter: {}
+  - role: host
+    permission:
+      columns:
+        - id
+        - first_name
+        - last_name
+      filter: {}
+  - role: anonymous
+    permission:
+      columns:
+        - id
+        - first_name
+        - last_name
+      filter: {}

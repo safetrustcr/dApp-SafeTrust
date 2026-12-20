@@ -34,6 +34,8 @@ export type ApiReadiness = {
 /** What each apps/api fix code asks the guest (or a contributor) to do. */
 export const FIX_HINTS: Record<string, string> = {
   LINK_WALLET: 'Connect and register the Stellar wallet that will sign this escrow (wallet settings in the app).',
+  WAIT_FOR_ACTIVATION:
+    'The Pollar wallet is still being activated on-chain. Wait a moment, then check readiness again; no action is needed from the guest.',
   FUND_XLM: 'Fund the wallet with Testnet XLM from Friendbot (https://friendbot.stellar.org/?addr=<wallet>).',
   ADD_TRUSTLINE: 'Add the USDC trustline — the app builds it via POST /api/escrow/readiness/trustline for the guest to sign.',
   GET_TEST_USDC: 'Get Testnet USDC for this issuer (e.g. the Circle Testnet faucet) until the balance covers the amount.',

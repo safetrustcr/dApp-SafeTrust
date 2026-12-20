@@ -3,33 +3,21 @@
 import { useSubscription, gql } from "@apollo/client";
 
 const SUBSCRIBE_UNREAD_COUNT = gql`
-  subscription UnreadCount($userId: String!) {
-    messages_aggregate(
-      where: {
-        read_at: { _is_null: true }
-        conversation: {
-          _or: [
-            { host_id: { _eq: $userId } }
-            { guest_id: { _eq: $userId } }
-          ]
-        }
-        sender_id: { _neq: $userId }
-      }
-    ) {
-      aggregate {
-        count
-      }
+  subscription UnreadCount {
+    conversations {
+      id
+      unread_count
     }
   }
 `;
 
 export function UnreadBadge({ userId }: { userId?: string }) {
-  const { data } = useSubscription(SUBSCRIBE_UNREAD_COUNT, {
-    variables: { userId },
-    skip: !userId,
-  });
+  const { data } = useSubscription<{ conversations: Array<{ unread_count: number }> }>(
+    SUBSCRIBE_UNREAD_COUNT,
+    { skip: !userId },
+  );
 
-  const count = data?.messages_aggregate?.aggregate?.count ?? 0;
+  const count = data?.conversations.reduce((sum, { unread_count }) => sum + unread_count, 0) ?? 0;
 
   if (count === 0) return null;
 

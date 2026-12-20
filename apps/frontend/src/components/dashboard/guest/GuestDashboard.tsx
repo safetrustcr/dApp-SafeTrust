@@ -318,7 +318,7 @@ export default function GuestDashboard() {
                   {data?.apartments_aggregate?.aggregate?.count ?? apartments.length} units available
                 </p>
                 <Link
-                  href="/dashboard/guest/suggestions"
+                  href="/suggestions"
                   className="inline-flex mt-1 text-xs font-medium text-orange-500 hover:text-orange-600 hover:underline underline-offset-2"
                 >
                   Browse all →

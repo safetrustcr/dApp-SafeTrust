@@ -11,26 +11,6 @@ object_relationships:
 select_permissions:
   # Users may read their own role assignments only. Role *writes* go through
   # the admin-secret path in apps/api (promote-to-host), never from the client.
-  - role: tenant
-    permission:
-      columns:
-        - id
-        - user_id
-        - role_id
-        - created_at
-      filter:
-        user_id:
-          _eq: X-Hasura-User-Id
-  - role: landlord
-    permission:
-      columns:
-        - id
-        - user_id
-        - role_id
-        - created_at
-      filter:
-        user_id:
-          _eq: X-Hasura-User-Id
   - role: guest
     permission:
       columns:

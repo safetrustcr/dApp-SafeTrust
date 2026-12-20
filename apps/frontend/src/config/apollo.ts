@@ -16,9 +16,17 @@ import { getMainDefinition } from "@apollo/client/utilities";
 // Hasura (JWT mode) applies role permissions from its claims; signed-out
 // requests fall back to HASURA_GRAPHQL_UNAUTHORIZED_ROLE (anonymous). Never
 // send x-hasura-admin-secret from here — see scripts/check-client-secrets.sh.
-const authLink = setContext(async (_, { headers }) => {
+// On page load Firebase restores the saved session asynchronously; reading
+// auth.currentUser before that sends the first queries without a token, so
+// they run as the anonymous role. Wait for the restore first.
+async function getIdToken(): Promise<string | null> {
+  await auth.authStateReady();
   const currentUser = auth.currentUser;
-  const token = currentUser ? await currentUser.getIdToken() : null;
+  return currentUser ? currentUser.getIdToken() : null;
+}
+
+const authLink = setContext(async (_, { headers }) => {
+  const token = await getIdToken();
 
   return {
     headers: {
@@ -37,8 +45,7 @@ const wsLink = typeof window !== "undefined"
       createClient({
         url: (process.env.NEXT_PUBLIC_HASURA_GRAPHQL_URL ?? "http://localhost:8080/v1/graphql").replace("http", "ws"),
         connectionParams: async () => {
-          const currentUser = auth.currentUser;
-          const token = currentUser ? await currentUser.getIdToken() : null;
+          const token = await getIdToken();
           return {
             headers: {
               ...(token ? { Authorization: `Bearer ${token}` } : {}),

@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { initFirebaseAdmin } from '../src/lib/firebase-admin.js';
+import { ensureHotelUser } from '../src/services/hotel-provisioning.js';
 import { ensureUserRole, syncUserProfile, type SafeTrustRole } from '../src/services/user-provisioning.js';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -112,6 +113,30 @@ async function provisionUser(user: DemoUser, password: string): Promise<'created
   return 'created';
 }
 
+/**
+ * Adds the user to hotel_industry too, unless only safetrust is deployed.
+ * Wallets are left out: the seeded ones are placeholders, and a real wallet is
+ * copied over when the user links it.
+ */
+async function provisionHotelAccount(user: DemoUser): Promise<string> {
+  try {
+    const account = await ensureHotelUser({
+      firebaseUid: user.uid,
+      email: user.email,
+      emailVerified: true,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      phoneNumber: user.phoneNumber,
+    });
+    return `hotel_industry.users (${account.role})`;
+  } catch (error: unknown) {
+    if (error instanceof Error && /field 'hotel_users' not found/.test(error.message)) {
+      return 'hotel_industry not deployed';
+    }
+    throw error;
+  }
+}
+
 async function main(): Promise<void> {
   if (process.env.FIREBASE_SEED_USERS === 'false') {
     console.log('[firebase-seed] Skipped (FIREBASE_SEED_USERS=false).');
@@ -144,7 +169,10 @@ async function main(): Promise<void> {
       location: user.location,
     });
     await ensureUserRole(user.uid, user.role);
-    console.log(`[firebase-seed] ${action}: ${user.email} (${user.role})`);
+    const hotelAccount = await provisionHotelAccount(user);
+    console.log(
+      `[firebase-seed] ${user.email}: Firebase ${action}; public.users (${user.role}); ${hotelAccount}`,
+    );
   }
 }
 

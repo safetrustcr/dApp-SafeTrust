@@ -24,6 +24,8 @@ function formatDate(value: string) {
   return date.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
+    // Stays are calendar days at midnight UTC; local time would show the day before.
+    timeZone: "UTC",
   });
 }
 

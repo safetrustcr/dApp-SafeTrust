@@ -2,7 +2,7 @@ import type { Response } from 'express';
 import type { AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import {
   deleteHotel,
-  findHotelUserByFirebaseUidOrEmail,
+  findHotelUserByFirebaseUid,
   getHotelById,
   getHotelDependents,
   isForeignKeyViolation,
@@ -19,7 +19,7 @@ export async function deleteHotelHandler(
       return res.status(400).json({ error: 'Hotel ID is required' });
     }
 
-    const { uid, email } = req.user;
+    const { uid } = req.user;
 
     // Check hotel exists
     const hotel = await getHotelById(id);
@@ -31,7 +31,7 @@ export async function deleteHotelHandler(
     const isAdmin = (req.user.role === 'admin') || (await isPlatformAdmin(uid));
 
     // Resolve user in hotel_industry
-    const hotelUser = await findHotelUserByFirebaseUidOrEmail(uid, email);
+    const hotelUser = await findHotelUserByFirebaseUid(uid);
 
     // Only platform admins or the owning MANAGER may delete
     if (!isAdmin) {

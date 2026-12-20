@@ -1,7 +1,10 @@
 import { hasuraRequest } from '../../services/hasura.js';
 import type { Response } from 'express';
 import type { AuthenticatedRequest } from '../../middleware/auth.middleware.js';
-import { findHotelUserByFirebaseUidOrEmail, isPlatformAdmin } from '../../services/hotels-db.js';
+import { findHotelUserByFirebaseUid, isPlatformAdmin } from '../../services/hotels-db.js';
+import { syncHotelAccount } from '../../services/hotel-provisioning.js';
+import { getHotelUserWallets } from '../../services/hotel-reservation-escrow.js';
+import { hotelToday } from '../../services/hotel-time.js';
 import { hotelWriteError } from './hotel-write-error.js';
 
 export async function createReservationHandler(
@@ -47,8 +50,6 @@ export async function createReservationHandler(
     // Parse and validate dates
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
 
     if (isNaN(checkInDate.getTime()) || isNaN(checkOutDate.getTime())) {
       return res.status(400).json({
@@ -57,7 +58,8 @@ export async function createReservationHandler(
       });
     }
 
-    if (checkInDate < today) {
+    // Stay dates are calendar days stored at UTC midnight.
+    if (checkInDate.toISOString().slice(0, 10) < hotelToday()) {
       return res.status(400).json({
         error: 'INVALID_DATES',
         message: 'Check-in date must be today or later',
@@ -80,12 +82,13 @@ export async function createReservationHandler(
     }
 
     // Get room details
-    const roomData = await hasuraRequest<{ rooms_by_pk: { room_id: string; capacity: number; price_night: string; hotel: { owner_user_id: string } } | null }>(
+    const roomData = await hasuraRequest<{ rooms_by_pk: { room_id: string; capacity: number; price_night: string; is_available: boolean; hotel: { owner_user_id: string } } | null }>(
       `query GetRoomDetails($roomId: uuid!) {
         rooms_by_pk(room_id: $roomId) {
           room_id
           capacity
           price_night
+          is_available
           hotel {
             owner_user_id
           }
@@ -102,6 +105,13 @@ export async function createReservationHandler(
       });
     }
 
+    if (!room.is_available) {
+      return res.status(409).json({
+        error: 'ROOM_UNAVAILABLE',
+        message: 'This room is not available',
+      });
+    }
+
     // Check guest capacity
     if (guests > room.capacity) {
       return res.status(400).json({
@@ -111,7 +121,18 @@ export async function createReservationHandler(
     }
 
     // Resolve caller's hotel user
-    const hotelUser = await findHotelUserByFirebaseUidOrEmail(uid, email);
+    const account = { firebaseUid: uid, email: email ?? '', emailVerified: req.user.email_verified === true };
+    let hotelUser = await findHotelUserByFirebaseUid(uid);
+    let wallets = hotelUser ? await getHotelUserWallets(uid) : [];
+    if (email && (!hotelUser || !wallets.includes(walletAddress))) {
+      // The sign-in sync may have been missed; repair it before refusing.
+      // A conflict it reports leaves the account as is and is refused below.
+      const repaired = await syncHotelAccount(account).catch(() => null);
+      if (repaired) {
+        hotelUser ??= repaired;
+        wallets = await getHotelUserWallets(uid);
+      }
+    }
     const isAdmin = (req.user.role === 'admin') || (await isPlatformAdmin(uid));
 
     // Check for self-booking (caller is hotel owner or staff)
@@ -119,6 +140,14 @@ export async function createReservationHandler(
       return res.status(403).json({
         error: 'SELF_BOOKING',
         message: 'You cannot book your own hotel',
+      });
+    }
+
+    // The booking belongs to this account, so this account must be the one paying.
+    if (!hotelUser || !wallets.includes(walletAddress)) {
+      return res.status(403).json({
+        error: 'WALLET_NOT_REGISTERED',
+        message: 'Connect this Stellar wallet to your account before booking',
       });
     }
 
@@ -155,6 +184,7 @@ export async function createReservationHandler(
           check_out: checkOutDate.toISOString(),
           capacity: guests,
           wallet_address: walletAddress,
+          guest_user_id: hotelUser.id,
           reservation_status: 'PENDING',
           total_amount: total,
           hold_expires_at: holdExpiresAt,

@@ -3,7 +3,8 @@
 import { use } from 'react';
 import { useQuery } from '@apollo/client';
 import { useAuthUser } from '@/components/auth/hooks/auth.hook';
-import { GET_CONVERSATIONS } from '@/graphql/queries/messages-queries';
+import { describeConversation } from '@/lib/conversations';
+import { GET_CONVERSATION } from '@/graphql/queries/messages-queries';
 import { ConversationThread } from '@/components/messages/ConversationThread';
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
@@ -16,15 +17,12 @@ export default function ConversationThreadPage({
   const { conversationId } = use(params);
   const { user } = useAuthUser();
 
-  // We fetch conversations to get the apartment details and other party info
-  const { data, loading } = useQuery(GET_CONVERSATIONS, {
-    variables: { userId: user?.uid ?? '' },
+  const { data, loading } = useQuery(GET_CONVERSATION, {
+    variables: { conversationId },
     skip: !user?.uid,
   });
 
-  const conversation = data?.conversations?.find(
-    (c: any) => c.id === conversationId
-  );
+  const conversation = data?.conversations?.[0];
 
   if (loading) {
     return (
@@ -45,8 +43,7 @@ export default function ConversationThreadPage({
     );
   }
 
-  const isHost = conversation.host.id === user?.uid;
-  const otherParty = isHost ? conversation.guest : conversation.host;
+  const { otherParty, subject } = describeConversation(conversation, user?.uid);
 
   return (
     <div className="flex flex-col h-[calc(100vh-64px)] max-w-3xl mx-auto w-full bg-background border-x">
@@ -58,15 +55,16 @@ export default function ConversationThreadPage({
           <ArrowLeft className="w-5 h-5" />
         </Link>
         <div>
-          <h2 className="font-semibold">{otherParty.first_name} {otherParty.last_name}</h2>
-          <p className="text-xs text-muted-foreground">{conversation.apartment.name}</p>
+          <h2 className="font-semibold">{otherParty}</h2>
+          <p className="text-xs text-muted-foreground">{subject}</p>
         </div>
       </div>
       
       <div className="flex-1 overflow-hidden">
         <ConversationThread 
           conversationId={conversationId} 
-          apartmentId={conversation.apartment.id} 
+          apartmentId={conversation.apartment?.id}
+          otherParty={otherParty} 
         />
       </div>
     </div>

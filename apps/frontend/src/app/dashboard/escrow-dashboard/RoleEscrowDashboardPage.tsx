@@ -1,19 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@apollo/client";
 import { RoleEscrowDashboard } from "@/components/dashboard/RoleEscrowDashboard";
-import type {
-  EscrowData,
-  NotificationData,
-} from "@/components/dashboard/RoleEscrowDashboard";
+import type { EscrowData } from "@/components/dashboard/RoleEscrowDashboard";
 import {
-  generateMockNotifications,
-} from "@/lib/mockData";
+  NOTIFICATION_ESCROW_VARIABLES,
+  useEscrowNotifications,
+} from "@/hooks/use-escrow-notifications";
 import { useGlobalAuthenticationStore } from "@/core/store/data";
 import { getUserRole } from "@/utils/role-utils";
 import { mapDbStatusToDashboardStatus } from "@/utils/escrow-utils";
-import { GET_ESCROWS, GET_ESCROW_DASHBOARD_STATS } from "@/graphql/queries/escrow-queries";
+import {
+  GET_ESCROWS,
+  GET_ESCROW_DASHBOARD_STATS,
+} from "@/graphql/queries/escrow-queries";
 
 const DASHBOARD_ESCROW_LIMIT = 50;
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -189,44 +190,6 @@ const mapEscrows = (
   });
 };
 
-const notificationTypeByStatus: Record<DashboardEscrowStatus, NotificationData["type"]> = {
-  pending: "alert",
-  funded: "payment",
-  check_in_approved: "milestone",
-  check_out_approved: "milestone",
-  completed: "milestone",
-  cancelled: "alert",
-};
-
-const notificationMessageByStatus: Record<DashboardEscrowStatus, string> = {
-  pending: "is pending signature",
-  funded: "has been funded",
-  check_in_approved: "has check-in approved",
-  check_out_approved: "has check-out approved",
-  completed: "has been completed",
-  cancelled: "was cancelled",
-};
-
-const deriveNotifications = (escrows: EscrowData[]): NotificationData[] => {
-  const now = Date.now();
-
-  return escrows
-    .filter((escrow) => {
-      const updatedAt = new Date(escrow.updatedAt).getTime();
-      return !Number.isNaN(updatedAt) && now - updatedAt <= ONE_DAY_IN_MS;
-    })
-    .map((escrow) => ({
-      id: `${escrow.id}-${escrow.status}-${escrow.updatedAt}`,
-      type: notificationTypeByStatus[escrow.status],
-      message: `Escrow ${escrow.metadata?.bookingId ?? escrow.id} ${
-        notificationMessageByStatus[escrow.status]
-      }`,
-      timestamp: escrow.updatedAt,
-      read: false,
-      escrowId: escrow.id,
-    }));
-};
-
 export function RoleEscrowDashboardPage() {
   const [userRole, setUserRole] = useState<"guest" | "hotel" | "admin">("guest");
 
@@ -241,7 +204,7 @@ export function RoleEscrowDashboardPage() {
     error: escrowsError,
     refetch: refetchEscrows,
   } = useQuery(GET_ESCROWS, {
-    variables: { limit: 100, offset: 0 },
+    variables: NOTIFICATION_ESCROW_VARIABLES,
   });
 
   const {
@@ -254,12 +217,16 @@ export function RoleEscrowDashboardPage() {
     pollInterval: 15000,
   });
 
+  // Shared with /dashboard/notifications, where the dashboard's links lead.
+  const { notifications, refetch: refetchNotifications } = useEscrowNotifications();
+
   const handleRefresh = useCallback(async () => {
     await Promise.all([
       refetchEscrows().catch(() => {}),
       refetchStats().catch(() => {}),
+      refetchNotifications(),
     ]);
-  }, [refetchEscrows, refetchStats]);
+  }, [refetchEscrows, refetchStats, refetchNotifications]);
 
   const escrows: EscrowData[] = (escrowsData?.escrows ?? []).map((e: any) => ({
     id: e.id,
@@ -269,6 +236,7 @@ export function RoleEscrowDashboardPage() {
     asset: { code: "USDC" },
     metadata: {
       bookingId: e.engagement_id ?? "",
+      apartmentId: e.apartment?.id ?? undefined,
       hotelName: e.apartment?.name ?? "Unknown Property",
       checkInDate: "",
       checkOutDate: "",
@@ -285,7 +253,8 @@ export function RoleEscrowDashboardPage() {
   //   statistics. This is required because public.escrows only tracks security deposits, while
   //   trustless_work_escrows contains the authoritative full value and status breakdown.
   // Both sources are required and distinct; counts/totals differ because GET_ESCROWS is user-scoped.
-  const notifications = generateMockNotifications(escrows);
+  // Notifications come from useEscrowNotifications (escrow_transactions plus
+  // what the user must do next on each escrow).
 
   const dashboardStats = statsData ? {
     total: statsData.total?.aggregate?.count ?? 0,

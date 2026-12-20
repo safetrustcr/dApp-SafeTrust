@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { asyncHandler } from '../../http/async-handler.js';
 import { ApiError } from '../../http/api-error.js';
+import { assertHotelEngagementPayable } from '../../services/hotel-reservation-escrow.js';
 import { buildEscrowAction, requireEngagementId } from './build-escrow-action.js';
 
 type AuthedRequest = Request & { user?: { uid: string } };
@@ -13,6 +14,7 @@ export const fundEscrowHandler = asyncHandler(async (req: AuthedRequest, res: Re
   const uid = req.user?.uid;
   if (!uid) throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in first.');
   const engagementId = requireEngagementId(req.body?.engagementId);
+  await assertHotelEngagementPayable(engagementId);
 
   const result = await buildEscrowAction({
     uid,

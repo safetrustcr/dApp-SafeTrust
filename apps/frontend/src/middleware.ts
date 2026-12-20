@@ -9,6 +9,7 @@ import {
   isUserRole,
   type UserRole,
 } from '@/lib/middleware/roles';
+import { routes, safeNextPath } from '@/lib/routes';
 
 /**
  * Routes reserved for hosts and admins.
@@ -32,6 +33,9 @@ const GUEST_ONLY_ROUTES = [
 ];
 
 const GUEST_HOME = '/dashboard/guest';
+
+/** Suggestions moved out of the dashboard; old links stay public. */
+const LEGACY_SUGGESTIONS = '/dashboard/guest/suggestions';
 
 /**
  * Decode Firebase UID from JWT without verifying signature.
@@ -60,7 +64,16 @@ function decodeUid(token: string): string {
 }
 
 export async function middleware(request: NextRequest): Promise<NextResponse> {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
+
+  // Before any auth or role check: this page is public now, for every role.
+  if (pathname === LEGACY_SUGGESTIONS || pathname === `${LEGACY_SUGGESTIONS}/`) {
+    const destination = new URL(
+      routes.suggestions(request.nextUrl.searchParams),
+      request.url,
+    );
+    return NextResponse.redirect(destination);
+  }
 
   const token = request.cookies.get("firebase-token")?.value;
 
@@ -70,14 +83,19 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
   // ── Unauthenticated user hitting a protected route ─────────────────────────
   if (isProtectedRoute && !token) {
     const loginUrl = new URL('/login', request.url);
-    loginUrl.searchParams.set('redirect', pathname);
+    // Keep the query too, so e.g. a selected listing survives sign-in.
+    loginUrl.searchParams.set('redirect', `${pathname}${search}`);
     loginUrl.searchParams.set('reason', 'unauthenticated');
     return NextResponse.redirect(loginUrl);
   }
 
   // ── Already authenticated user hitting login/register ──────────────────────
   if (isAuthRoute && token) {
-    return NextResponse.redirect(new URL('/dashboard', request.url));
+    const { searchParams } = request.nextUrl;
+    const next = safeNextPath(
+      searchParams.get('next') ?? searchParams.get('redirect') ?? undefined,
+    );
+    return NextResponse.redirect(new URL(next, request.url));
   }
 
   // ── Authenticated user on a dashboard route ────────────────────────────────

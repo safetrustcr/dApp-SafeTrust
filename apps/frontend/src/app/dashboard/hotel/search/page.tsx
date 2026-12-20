@@ -8,15 +8,16 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Image } from "@/components/ui/image";
 import { Input } from "@/components/ui/input";
 import { useRentalProperties } from "@/hooks/use-rental-properties";
+import { routes } from "@/lib/routes";
 import type { PublicRentalProperty } from "@safetrust/types";
 
 const FALLBACK_IMAGE = "/img/room1.png";
 
 function detailsHref(hotelId: string, checkIn: string, checkOut: string) {
-  const query = new URLSearchParams({ hotelId });
+  const query = new URLSearchParams();
   if (checkIn) query.set("checkIn", checkIn);
   if (checkOut) query.set("checkOut", checkOut);
-  return `/dashboard/hotel/details?${query.toString()}`;
+  return routes.hotelDetails(hotelId, query);
 }
 
 function availableRooms(hotel: PublicRentalProperty) {

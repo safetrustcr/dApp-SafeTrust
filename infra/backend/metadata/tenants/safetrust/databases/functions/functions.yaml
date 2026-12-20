@@ -9,3 +9,15 @@
   permissions:
     - role: guest
     - role: host
+- function:
+    schema: public
+    name: claim_pollar_wallet_activation_request
+  configuration:
+    exposed_as: mutation
+    custom_name: claimPollarWalletActivationRequest
+- function:
+    schema: public
+    name: activate_pollar_wallet
+  configuration:
+    exposed_as: mutation
+    custom_name: activatePollarWallet

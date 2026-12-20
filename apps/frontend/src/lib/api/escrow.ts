@@ -115,6 +115,10 @@ export type ReadinessCheck = {
   balance?: string;
   required?: string;
   fix?: string;
+  code?: string;
+  message?: string;
+  sponsored?: boolean;
+  feeCovered?: boolean;
 };
 
 export type GuestChecks = {
@@ -135,6 +139,8 @@ export type WalletReadiness = {
   amount: string;
   guest: {
     wallet: string | null;
+    provider?: string | null;
+    sponsored?: boolean;
     checks: GuestChecks;
   };
   counterparties: {
@@ -178,6 +184,33 @@ export async function buildTrustlineXdr(walletAddress?: string): Promise<{ unsig
     return await postAuthenticatedApi<{ unsignedXdr: string }>('/api/escrow/readiness/trustline', {
       walletAddress,
     });
+  } catch (error) {
+    if (error instanceof ApiClientError && !(error instanceof EscrowApiError)) {
+      throw new EscrowApiError(error.message, error.status, error.payload);
+    }
+    throw error;
+  }
+}
+
+export type DisputeDetails = {
+  engagementId: string;
+  status: string;
+  amount: number;
+  /** The balance the contract holds now (read from the ledger); null if it couldn't be read. */
+  onChainBalance: number | null;
+  dispute: {
+    reason: string | null;
+    evidence: Array<{ uri: string; sha256?: string }>;
+    openedBy: string;
+    openedAt: string | null;
+    recordHash: string | null;
+  } | null;
+};
+
+/** GET /api/escrow/dispute — the stored dispute reason and the balance a resolution must split. */
+export async function getDisputeDetails(engagementId: string): Promise<DisputeDetails> {
+  try {
+    return await getAuthenticatedApi<DisputeDetails>(`/api/escrow/dispute?engagementId=${encodeURIComponent(engagementId)}`);
   } catch (error) {
     if (error instanceof ApiClientError && !(error instanceof EscrowApiError)) {
       throw new EscrowApiError(error.message, error.status, error.payload);

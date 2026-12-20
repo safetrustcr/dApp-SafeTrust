@@ -1,6 +1,6 @@
 import { auth } from '@/lib/firebase';
 import { useGlobalAuthenticationStore } from '@/core/store/data';
-import type { Hotel, HotelInput } from '@safetrust/types';
+import type { Hotel, HotelInput, ManagedRoom, RoomInput, RoomType } from '@safetrust/types';
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL ??
@@ -87,6 +87,8 @@ export async function apiRequest<T>(
     const message =
       (payload && typeof payload === 'object' && typeof payload.message === 'string' && payload.message) ||
       (payload && typeof payload === 'object' && typeof payload.error === 'string' && payload.error) ||
+      // Problem Details (apps/api ApiError) carry their message in `detail`.
+      (payload && typeof payload === 'object' && typeof payload.detail === 'string' && payload.detail) ||
       `Request failed with status ${response.status}`;
 
     const code =
@@ -138,9 +140,26 @@ export async function deleteHotel(id: string): Promise<{ success: boolean; id: s
   return apiDelete<{ success: boolean; id: string }>(`/api/hotels/${id}`);
 }
 
-export async function getHotelOwnerOptions(): Promise<Array<{ id: string; name: string }>> {
-  const result = await apiRequest<{ owners: Array<{ id: string; name: string }> }>('/api/hotels/owners', 'GET');
+export async function getHotelOwnerOptions(): Promise<Array<{ id: string; name: string; hasWallet?: boolean }>> {
+  const result = await apiRequest<{ owners: Array<{ id: string; name: string; hasWallet?: boolean }> }>('/api/hotels/owners', 'GET');
   return result.owners;
+}
+
+/** A managed hotel's rooms, with the room types to choose from. */
+export async function getHotelRooms(hotelId: string): Promise<{ rooms: ManagedRoom[]; roomTypes: RoomType[] }> {
+  return apiRequest(`/api/hotels/${hotelId}/rooms`, 'GET');
+}
+
+export async function createRoom(hotelId: string, input: RoomInput): Promise<ManagedRoom> {
+  return (await apiPost<{ room: ManagedRoom }>(`/api/hotels/${hotelId}/rooms`, input)).room;
+}
+
+export async function updateRoom(hotelId: string, roomId: string, input: RoomInput): Promise<ManagedRoom> {
+  return (await apiPatch<{ room: ManagedRoom }>(`/api/hotels/${hotelId}/rooms/${roomId}`, input)).room;
+}
+
+export async function deleteRoom(hotelId: string, roomId: string): Promise<void> {
+  await apiDelete(`/api/hotels/${hotelId}/rooms/${roomId}`);
 }
 
 /**

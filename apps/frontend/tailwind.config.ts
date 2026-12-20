@@ -52,6 +52,23 @@ const config: Config = {
           DEFAULT: "hsl(var(--success))",
           foreground: "hsl(var(--success-foreground))",
         },
+        info: {
+          DEFAULT: "hsl(var(--info))",
+          foreground: "hsl(var(--info-foreground))",
+        },
+        nav: {
+          active: "hsl(var(--nav-active))",
+          "active-foreground": "hsl(var(--nav-active-foreground))",
+          "active-icon": "hsl(var(--nav-active-icon))",
+          indicator: "hsl(var(--nav-indicator))",
+          hover: "hsl(var(--nav-hover))",
+          "hover-foreground": "hsl(var(--nav-hover-foreground))",
+          ring: "hsl(var(--nav-ring))",
+        },
+        glass: {
+          DEFAULT: "hsl(var(--glass))",
+          border: "hsl(var(--glass-border))",
+        },
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

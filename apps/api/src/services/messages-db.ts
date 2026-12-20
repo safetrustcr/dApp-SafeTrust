@@ -7,7 +7,8 @@ export type ApartmentRecord = {
 
 export type ConversationRecord = {
   id: string;
-  apartment_id: string;
+  /** Null for a hotel booking's thread. */
+  apartment_id: string | null;
   host_id: string;
   guest_id: string;
   host_last_read_at?: string | null;
