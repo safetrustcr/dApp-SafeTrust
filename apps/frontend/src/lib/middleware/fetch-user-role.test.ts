@@ -1,151 +1,75 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./roles', () => ({
-  DEFAULT_ROLE: 'guest',
-  isUserRole: (v: unknown): v is string =>
-    v === 'guest' || v === 'host' || v === 'admin',
-  resolveHighestRole: (names: (string | undefined)[]) => {
-    if (names.includes('admin')) return 'admin';
-    if (names.includes('host')) return 'host';
-    return 'guest';
-  },
-}));
-
 import { fetchUserRole } from './fetch-user-role';
 
 describe('fetchUserRole', () => {
   let consoleSpy: ReturnType<typeof vi.spyOn>;
+  let originalBackendUrl: string | undefined;
 
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
     consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    // ── Required: set env var so the early-exit guard doesn't fire ──
-    process.env.HASURA_GRAPHQL_URL = 'http://localhost:8080/v1/graphql';
+    originalBackendUrl = process.env.NEXT_PUBLIC_BACKEND_URL;
+    process.env.NEXT_PUBLIC_BACKEND_URL = 'http://localhost:3002/';
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    delete process.env.HASURA_GRAPHQL_URL;
+    if (originalBackendUrl === undefined) {
+      delete process.env.NEXT_PUBLIC_BACKEND_URL;
+    } else {
+      process.env.NEXT_PUBLIC_BACKEND_URL = originalBackendUrl;
+    }
   });
 
-  it('returns role name when Hasura returns user_roles with a role', async () => {
+  it('sends the raw Firebase token to the authenticated API endpoint', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ data: { user_roles: [{ role: { name: 'host' } }] } }),
-        { status: 200 },
-      ),
+      new Response(JSON.stringify({ uid: 'uid-1', role: 'host' }), { status: 200 }),
     );
 
-    const result = await fetchUserRole('test-uid');
-    expect(result).toBe('host');
-  });
-
-  it('returns guest when Hasura returns empty user_roles array', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ data: { user_roles: [] } }),
-        { status: 200 },
-      ),
+    await expect(fetchUserRole('firebase-id-token')).resolves.toBe('host');
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3002/api/auth/me',
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer firebase-id-token' },
+      }),
     );
-
-    const result = await fetchUserRole('test-uid');
-    expect(result).toBe('guest');
   });
 
-  it('returns guest and logs error when fetch throws', async () => {
-    const networkError = new Error('Network error');
-    vi.mocked(fetch).mockRejectedValueOnce(networkError);
+  it('returns null when the API rejects the token', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }));
 
-    const result = await fetchUserRole('test-uid');
-    expect(result).toBe('guest');
+    await expect(fetchUserRole('forged-token')).resolves.toBeNull();
+  });
+
+  it('keeps the fail-closed guest role for other API errors', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
+
+    await expect(fetchUserRole('firebase-id-token')).resolves.toBe('guest');
+  });
+
+  it('keeps the fail-closed guest role when the API request times out', async () => {
+    const timeout = new Error('The operation was aborted');
+    vi.mocked(fetch).mockRejectedValueOnce(timeout);
+
+    await expect(fetchUserRole('firebase-id-token')).resolves.toBe('guest');
     expect(consoleSpy).toHaveBeenCalledWith(
-      'fetchUserRole: failed to reach Hasura or request failed',
-      networkError,
+      'fetchUserRole: failed to reach API or request failed',
+      timeout,
     );
   });
 
-  it('returns guest and logs error when response.ok is false', async () => {
+  it('returns the guest role for an unknown role response', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      new Response('Unauthorized', { status: 401 }),
+      new Response(JSON.stringify({ role: 'superuser' }), { status: 200 }),
     );
 
-    const result = await fetchUserRole('test-uid');
-    expect(result).toBe('guest');
-    expect(consoleSpy).toHaveBeenCalledWith(
-      'fetchUserRole: Hasura returned non-ok HTTP status 401',
-    );
+    await expect(fetchUserRole('firebase-id-token')).resolves.toBe('guest');
   });
 
-  it('returns guest and logs error when Hasura returns errors field', async () => {
-    const errors = [{ message: 'Some error' }];
-    vi.mocked(fetch).mockResolvedValueOnce(
-      new Response(JSON.stringify({ errors }), { status: 200 }),
-    );
-
-    const result = await fetchUserRole('test-uid');
-    expect(result).toBe('guest');
-    expect(consoleSpy).toHaveBeenCalledWith(
-      'fetchUserRole: Hasura returned GraphQL errors',
-      errors,
-    );
-  });
-
-  it('resolves the highest-privilege role when a user holds several', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          data: {
-            user_roles: [
-              { role: { name: 'guest' } },
-              { role: { name: 'host' } },
-            ],
-          },
-        }),
-        { status: 200 },
-      ),
-    );
-
-    const result = await fetchUserRole('test-uid');
-    expect(result).toBe('host');
-  });
-
-  it('resolves admin over host regardless of row order', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          data: {
-            user_roles: [
-              { role: { name: 'host' } },
-              { role: { name: 'admin' } },
-            ],
-          },
-        }),
-        { status: 200 },
-      ),
-    );
-
-    const result = await fetchUserRole('test-uid');
-    expect(result).toBe('admin');
-  });
-
-  it('ignores role names outside the known vocabulary', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          data: { user_roles: [{ role: { name: 'superuser' } }] },
-        }),
-        { status: 200 },
-      ),
-    );
-
-    const result = await fetchUserRole('test-uid');
-    expect(result).toBe('guest');
-  });
-
-  it('returns guest without querying Hasura when uid is empty', async () => {
-    const result = await fetchUserRole('');
-    expect(result).toBe('guest');
+  it('does not request the API without a token', async () => {
+    await expect(fetchUserRole('')).resolves.toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
 });

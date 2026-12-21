@@ -154,7 +154,7 @@ describe('middleware', () => {
     const response = await middleware(request);
     expect(response.status).toBe(307);
     expect(new URL(response.headers.get('Location')!).pathname).toBe('/dashboard/guest');
-    expect(mockFetchUserRole).toHaveBeenCalledWith('test-uid-123');
+    expect(mockFetchUserRole).toHaveBeenCalledWith(FAKE_JWT);
     const setCookie = response.headers.get('set-cookie');
     expect(setCookie).toContain('user-role=guest');
   });
@@ -167,7 +167,7 @@ describe('middleware', () => {
     const response = await middleware(request);
     expect(response.status).toBe(307);
     expect(new URL(response.headers.get('Location')!).pathname).toBe('/dashboard/escrow-dashboard');
-    expect(mockFetchUserRole).toHaveBeenCalledWith('test-uid-123');
+    expect(mockFetchUserRole).toHaveBeenCalledWith(FAKE_JWT);
     const setCookie = response.headers.get('set-cookie');
     expect(setCookie).toContain('user-role=host');
   });
@@ -190,7 +190,7 @@ describe('middleware', () => {
       'user-role': 'superuser',
     });
     const response = await middleware(request);
-    expect(mockFetchUserRole).toHaveBeenCalledWith('test-uid-123');
+    expect(mockFetchUserRole).toHaveBeenCalledWith(FAKE_JWT);
     expect(new URL(response.headers.get('Location')!).pathname).toBe('/dashboard/escrow-dashboard');
   });
 
@@ -318,6 +318,25 @@ describe('middleware', () => {
     const response = await middleware(request);
     expect(response.status).toBe(307);
     expect(new URL(response.headers.get('Location')!).pathname).toBe('/dashboard/guest');
+  });
+
+  it('redirects rejected tokens to login and clears both authentication cookies', async () => {
+    mockFetchUserRole.mockResolvedValueOnce(null);
+    const request = makeRequest('http://localhost/dashboard/users?tab=active', {
+      'firebase-token': FAKE_JWT,
+    });
+
+    const response = await middleware(request);
+    const location = new URL(response.headers.get('Location')!);
+    const cookies = response.headers.get('set-cookie')!;
+
+    expect(response.status).toBe(307);
+    expect(location.pathname).toBe('/login');
+    expect(location.searchParams.get('reason')).toBe('unauthenticated');
+    expect(location.searchParams.get('redirect')).toBe('/dashboard/users?tab=active');
+    expect(cookies).toContain('firebase-token=;');
+    expect(cookies).toContain('user-role=;');
+    expect(mockFetchUserRole).toHaveBeenCalledWith(FAKE_JWT);
   });
 
   it('authenticated on /dashboard/apartments/new with user-role cookie host allows through', async () => {

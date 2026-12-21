@@ -3,6 +3,7 @@ import cors from 'cors';
 import { apiCorsOptions } from './http/cors-options.js';
 import { tenantMiddleware } from './middleware/tenant.middleware.js';
 import authRouter from './routes/auth/sync-user.route.js';
+import meRouter from './routes/auth/me.route.js';
 import promoteToHostRouter from './routes/auth/promote-to-host.route.js';
 import activateWalletRouter from './routes/auth/activate-wallet.route.js';
 import hotelReservationEscrowRouter from './routes/escrow/hotel-reservation.route.js';
@@ -64,6 +65,7 @@ export function createApp(): express.Express {
   // Auth routes
   app.use('/api/auth/wallet', walletAuthRouter);
   app.use('/api/auth', authRouter);
+  app.use('/api/auth', meRouter);
   app.use('/api/auth', syncWalletRouter);
   app.use('/api/auth', syncHotelAccountRouter);
   app.use('/api/auth', promoteToHostRouter);

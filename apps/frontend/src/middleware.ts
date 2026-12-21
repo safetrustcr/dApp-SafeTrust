@@ -37,32 +37,6 @@ const GUEST_HOME = '/dashboard/guest';
 /** Suggestions moved out of the dashboard; old links stay public. */
 const LEGACY_SUGGESTIONS = '/dashboard/guest/suggestions';
 
-/**
- * Decode Firebase UID from JWT without verifying signature.
- *
- * TODO(SECURITY): JWKS signature verification is not implemented.
- * A forged token with a chosen uid bypasses role gating and is cached for an
- * hour. Follow-up: verify Firebase ID tokens against Google's JWKS endpoint
- * (https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com)
- * using the `jose` library before trusting the payload.
- */
-function decodeUid(token: string): string {
-  const segments = token.split('.');
-  if (segments.length !== 3 || !segments[1]) {
-    throw new Error('Invalid token format');
-  }
-  const payloadB64 = segments[1]
-    .replace(/-/g, '+')
-    .replace(/_/g, '/')
-    .padEnd(Math.ceil(segments[1].length / 4) * 4, '=');
-  const payload = JSON.parse(atob(payloadB64)) as {
-    uid?: string;
-    sub?: string;
-    user_id?: string;
-  };
-  return payload.uid ?? payload.user_id ?? payload.sub ?? '';
-}
-
 export async function middleware(request: NextRequest): Promise<NextResponse> {
   const { pathname, search } = request.nextUrl;
 
@@ -100,7 +74,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
 
   // ── Authenticated user on a dashboard route ────────────────────────────────
   if (isProtectedRoute && token) {
-    // Cookie cache first: a hit costs nothing, a miss costs one Hasura query.
+    // Cookie cache first: a hit costs nothing, a miss costs one API request.
     // Unrecognised values are treated as a miss, not trusted.
     const cachedRole = request.cookies.get(ROLE_COOKIE)?.value;
     let role: UserRole;
@@ -110,8 +84,17 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
       role = cachedRole;
     } else {
       try {
-        const uid = decodeUid(token);
-        role = await fetchUserRole(uid);
+        const resolvedRole = await fetchUserRole(token);
+        if (resolvedRole === null) {
+          const loginUrl = new URL('/login', request.url);
+          loginUrl.searchParams.set('redirect', `${pathname}${search}`);
+          loginUrl.searchParams.set('reason', 'unauthenticated');
+          const response = NextResponse.redirect(loginUrl);
+          response.cookies.delete('firebase-token');
+          response.cookies.delete(ROLE_COOKIE);
+          return response;
+        }
+        role = resolvedRole;
       } catch (error) {
         console.error(
           'middleware: failed to resolve user role, defaulting to guest',
