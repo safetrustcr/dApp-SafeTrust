@@ -25,7 +25,11 @@ CREATE TABLE IF NOT EXISTS public.agent_approval_requests (
   expires_at        timestamptz NOT NULL,
   decided_at        timestamptz,
   created_at        timestamptz NOT NULL DEFAULT now(),
-  updated_at        timestamptz NOT NULL DEFAULT now()
+  updated_at        timestamptz NOT NULL DEFAULT now(),
+  -- Hasura returns numeric as JSON numbers; keep amounts in the range a JSON
+  -- number preserves exactly at 7 decimals (mirrors MAX_AGENT_LIMIT).
+  CONSTRAINT agent_approval_requests_precision_safe
+    CHECK (deposit_amount <= 100000000 AND remaining_amount <= 100000000 AND total_amount <= 100000000)
 );
 
 -- At most one live (pending or approved) approval per engagement, so retries
@@ -63,7 +67,7 @@ CREATE TABLE IF NOT EXISTS public.agent_payments (
   agent_wallet   text,
   kind           text,
   protocol       text NOT NULL DEFAULT 'x402',
-  amount         numeric(20, 7) NOT NULL CHECK (amount >= 0),
+  amount         numeric(20, 7) NOT NULL CHECK (amount >= 0 AND amount <= 100000000),
   status         text NOT NULL DEFAULT 'pending'
     CHECK (status IN ('settled', 'failed', 'released', 'expired', 'pending')),
   tx_hash        text,

@@ -86,6 +86,13 @@ export async function ensureEscrowConversation(params: {
   apartmentId: string;
   senderAddress: string;
   escrowId: string;
+  /**
+   * Agent events only: find/create the thread without replacing an existing
+   * escrow link. Two bookings can share one apartment + host/guest pair;
+   * relinking to the older booking would orphan the newer one's lifecycle
+   * events, which find their conversation by escrow_id.
+   */
+  preserveExistingLink?: boolean;
 }): Promise<{ id: string; apartmentName: string } | null> {
   const participants = await hasuraRequest<ApartmentParticipants>(
     `query EscrowConversationParticipants($apartmentId: uuid!, $walletAddress: String!) {
@@ -107,7 +114,7 @@ export async function ensureEscrowConversation(params: {
     `mutation UpsertEscrowConversation($object: conversations_insert_input!) {
       insert_conversations_one(
         object: $object
-        on_conflict: { constraint: conversations_unique_pair, update_columns: [escrow_id] }
+        on_conflict: { constraint: conversations_unique_pair, update_columns: [${params.preserveExistingLink ? '' : 'escrow_id'}] }
       ) { id }
     }`,
     {
@@ -122,8 +129,23 @@ export async function ensureEscrowConversation(params: {
     },
   );
 
-  if (!data.insert_conversations_one) return null;
-  return { id: data.insert_conversations_one.id, apartmentName: apartment.name };
+  if (data.insert_conversations_one) {
+    return { id: data.insert_conversations_one.id, apartmentName: apartment.name };
+  }
+  if (!params.preserveExistingLink) return null;
+  // Conflict with no update columns returns no row; the existing thread (and
+  // its escrow link) is the one to post into.
+  const existing = await hasuraRequest<{ conversations: { id: string }[] }>(
+    `query ExistingEscrowConversation($apartmentId: uuid!, $hostId: String!, $guestId: String!) {
+      conversations(
+        where: { apartment_id: { _eq: $apartmentId }, host_id: { _eq: $hostId }, guest_id: { _eq: $guestId } }
+        limit: 1
+      ) { id }
+    }`,
+    { apartmentId: apartment.id, hostId: apartment.owner_id, guestId },
+  );
+  const conversation = existing.conversations[0];
+  return conversation ? { id: conversation.id, apartmentName: apartment.name } : null;
 }
 
 /**
@@ -478,6 +500,7 @@ export async function postAgentEvent(eventType: AgentEventType, context: AgentEv
           apartmentId: context.apartmentId,
           senderAddress,
           escrowId,
+          preserveExistingLink: true,
         });
         if (conversation) {
           await hasuraRequest(

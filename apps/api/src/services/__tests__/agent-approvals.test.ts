@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../hasura.js', () => ({ hasuraRequest: vi.fn(), isUniqueViolation: vi.fn(() => false) }));
 vi.mock('../agent-limits.js', () => ({ assertDepositWithinLimit: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('../pending-actions.js', () => ({ expirePendingAction: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../pending-actions.js', () => ({ expirePendingActions: vi.fn().mockResolvedValue(undefined) }));
 
 import { hasuraRequest } from '../hasura.js';
 import {
@@ -16,7 +16,7 @@ import {
   toApprovalResponse,
   type ApprovalRow,
 } from '../agent-approvals.js';
-import { expirePendingAction } from '../pending-actions.js';
+import { expirePendingActions } from '../pending-actions.js';
 import { buildAgentEvent } from '../conversation-events.js';
 
 const requestMock = vi.mocked(hasuraRequest);
@@ -209,12 +209,19 @@ describe('listApprovalsForUser query shape', () => {
 });
 
 describe('expiry and pending-action link', () => {
-  it('expires the linked built action with its approval', async () => {
+  it('expires linked built actions in one bulk call with their approvals', async () => {
     requestMock
-      .mockResolvedValueOnce({ agent_approval_requests: [{ id: row.id, pending_action_id: 'pending-1' }] })
-      .mockResolvedValueOnce({ update_agent_approval_requests: { affected_rows: 1 } });
-    await expect(expireLapsedApprovals(new Date('2027-01-05T15:00:00Z'))).resolves.toBe(1);
-    expect(expirePendingAction).toHaveBeenCalledWith('pending-1');
+      .mockResolvedValueOnce({
+        agent_approval_requests: [
+          { id: row.id, pending_action_id: 'pending-1' },
+          { id: 'other', pending_action_id: 'pending-2' },
+          { id: 'unlinked', pending_action_id: null },
+        ],
+      })
+      .mockResolvedValueOnce({ update_agent_approval_requests: { affected_rows: 3 } });
+    await expect(expireLapsedApprovals(new Date('2027-01-05T15:00:00Z'))).resolves.toBe(3);
+    expect(expirePendingActions).toHaveBeenCalledTimes(1);
+    expect(expirePendingActions).toHaveBeenCalledWith(['pending-1', 'pending-2']);
   });
 
   it('refuses the pending-action link once the approval is not approved/unexpired', async () => {

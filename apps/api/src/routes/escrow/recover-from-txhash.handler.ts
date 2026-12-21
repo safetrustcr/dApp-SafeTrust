@@ -11,7 +11,12 @@ import { assertEscrowParticipant, EscrowAccessError } from '../../services/escro
 import { confirmTransaction } from '../../services/stellar-confirm.js';
 import { ApiError } from '../../http/api-error.js';
 import { asyncHandler } from '../../http/async-handler.js';
-import { finalizeUsedApproval, getApprovalByPendingAction } from '../../services/agent-approvals.js';
+import {
+  finalizeUsedApproval,
+  getApprovalByPendingAction,
+  toApprovalResponse,
+} from '../../services/agent-approvals.js';
+import { postAgentEvent } from '../../services/conversation-events.js';
 import { applySubmittedAction } from './submitted-effects.js';
 
 const TX_HASH_REGEX = /^[0-9a-f]{64}$/i;
@@ -106,6 +111,12 @@ export const recoverFromTxhashHandler = asyncHandler(async (
   // accepted it but the local effects failed: recovery must complete the
   // remaining effects and finalize the approval, not just report the claim.
   if (pendingAction.status === 'confirmed') {
+    // An agent deposit can be confirmed while its approval finalization
+    // failed afterwards; replaying recovery must retry that step instead of
+    // reporting success over a still-approved/expired approval.
+    if (pendingAction.action === 'agent_deposit') {
+      await finalizeAgentApproval(pendingAction, txHash);
+    }
     return res.status(200).json(recoveredBody(pendingAction, txHash));
   }
   if (pendingAction.status === 'submitted' && pendingAction.action !== 'agent_deposit') {
@@ -147,8 +158,7 @@ export const recoverFromTxhashHandler = asyncHandler(async (
   // An agent deposit recovered here must also consume its approval, exactly
   // as /confirm would have.
   if (pendingAction.action === 'agent_deposit') {
-    const approval = await getApprovalByPendingAction(pendingAction.id);
-    if (approval) await finalizeUsedApproval(approval.id, txHash);
+    await finalizeAgentApproval(pendingAction, txHash);
   }
 
   // 7. Best-effort: tell Trustless Work's indexer about the transaction.
@@ -156,6 +166,40 @@ export const recoverFromTxhashHandler = asyncHandler(async (
 
   return res.status(200).json({ ...recoveredBody(pendingAction, txHash), status: 'confirmed' });
 });
+
+/**
+ * Consumes the approval behind a recovered agent deposit and posts the same
+ * approval event direct confirmation posts. A null finalization (approval in
+ * a state that cannot become used) is a retryable conflict carrying the
+ * hash, never a silent success. The event fires only when this call made
+ * the transition, so replays do not re-notify the guest.
+ */
+async function finalizeAgentApproval(pendingAction: PendingAction, txHash: string): Promise<void> {
+  const approval = await getApprovalByPendingAction(pendingAction.id);
+  if (!approval) return;
+  const transitioned = approval.status === 'approved' || approval.status === 'expired';
+  const used = await finalizeUsedApproval(approval.id, txHash);
+  if (!used) {
+    const error = new ApiError(
+      409,
+      'APPROVAL_NOT_FINALIZED',
+      'The deposit was submitted but the approval could not be marked used. Recover it by hash.',
+      { retryable: true },
+    );
+    error.problemDetails.txHash = txHash;
+    throw error;
+  }
+  if (transitioned) {
+    void postAgentEvent('agent_deposit_approved', {
+      approvalId: used.id,
+      engagementId: used.engagement_id,
+      apartmentId: used.apartment_id,
+      apartmentName: used.apartment?.name,
+      guestId: used.user_id,
+      amount: toApprovalResponse(used).deposit,
+    });
+  }
+}
 
 function recoveredBody(row: Pick<PendingAction, 'action' | 'contract_id' | 'status'>, txHash: string): RecoverResponse {
   // Caller-facing shape is unchanged; the ledger result determines status.

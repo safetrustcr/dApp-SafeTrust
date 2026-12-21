@@ -11,7 +11,7 @@ import { ApiError } from '../http/api-error.js';
 import { formatAmount, toStroops } from './agent-money.js';
 import { assertDepositWithinLimit } from './agent-limits.js';
 import { hasuraRequest, isUniqueViolation } from './hasura.js';
-import { expirePendingAction } from './pending-actions.js';
+import { expirePendingActions } from './pending-actions.js';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'declined' | 'expired' | 'used';
 
@@ -267,9 +267,11 @@ export async function expireLapsedApprovals(now = new Date()): Promise<number> {
      }`,
     { now: now.toISOString() },
   );
-  for (const row of lapsed.agent_approval_requests) {
-    if (row.pending_action_id) await expirePendingAction(row.pending_action_id);
-  }
+  // One bulk mutation, however many guests lapsed; `submitted` actions are
+  // untouched so settlement recovery still works.
+  await expirePendingActions(
+    lapsed.agent_approval_requests.flatMap((row) => (row.pending_action_id ? [row.pending_action_id] : [])),
+  );
   const data = await hasuraRequest<{ update_agent_approval_requests: { affected_rows: number } }>(
     `mutation ExpireLapsedApprovals($now: timestamptz!) {
        update_agent_approval_requests(

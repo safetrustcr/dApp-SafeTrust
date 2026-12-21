@@ -237,4 +237,47 @@ describe("useApproveDeposit", () => {
       "SIGNED_XDR",
     );
   });
+
+  it("retains the signed XDR when replay is unresolved and approval expired", async () => {
+    // First confirm response lost; replay reports the submission still in
+    // flight while GET shows the approval expired. Rebuilding would lose
+    // the recovery path, so the hook must keep replaying the same XDR.
+    mocks.confirmApproval
+      .mockRejectedValueOnce(new Error("network lost"))
+      .mockRejectedValueOnce(
+        new ApiClientError("This deposit is already being submitted.", 409, {
+          type: "https://api.safetrust.dev/problems/action-in-flight",
+          detail: "This deposit is already being submitted.",
+        }),
+      );
+    const { result } = await renderLoaded();
+    mocks.getApproval.mockResolvedValue({ ...PENDING, status: "expired" });
+
+    await act(async () => {
+      await result.current.approve();
+    });
+    expect(result.current.phase).toBe("failed");
+
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.phase).toBe("failed");
+    expect(result.current.approval?.status).toBe("expired");
+    // No rebuild happened on the unresolved replay.
+    expect(mocks.approveApproval).toHaveBeenCalledTimes(1);
+    expect(mocks.signXDR).toHaveBeenCalledTimes(1);
+
+    // Once settlement resolves, the retained XDR completes confirmation
+    // without another build or signature.
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.phase).toBe("done");
+    expect(mocks.approveApproval).toHaveBeenCalledTimes(1);
+    expect(mocks.signXDR).toHaveBeenCalledTimes(1);
+    expect(mocks.confirmApproval).toHaveBeenLastCalledWith(
+      "approval-1",
+      "SIGNED_XDR",
+    );
+  });
 });

@@ -59,6 +59,20 @@ export async function expireStaleActions(engagementId: string, action: EscrowAct
 }
 
 /** Moves a specific `built` row to `expired` (e.g. when request parameters changed on retry). */
+/** Bulk form of expirePendingAction: one mutation for many `built` rows. */
+export async function expirePendingActions(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await hasuraRequest(
+    `mutation ExpirePendingActions($ids: [uuid!]!) {
+       update_escrow_pending_actions(
+         where: { id: { _in: $ids }, status: { _eq: "built" } }
+         _set: { status: "expired" }
+       ) { affected_rows }
+     }`,
+    { ids },
+  );
+}
+
 export async function expirePendingAction(id: string): Promise<void> {
   await hasuraRequest(
     `mutation ExpirePendingAction($id: uuid!) {

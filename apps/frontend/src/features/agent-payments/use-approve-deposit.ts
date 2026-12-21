@@ -58,6 +58,34 @@ function serverDetail(error: unknown): string | null {
   return error instanceof ApiClientError ? error.message : null;
 }
 
+/**
+ * Confirm failures after which rebuilding is safe: the signed transaction
+ * definitively did not (and will not) settle. Anything else — in-flight,
+ * escrow-sync, network, unknown — leaves settlement unresolved, so the
+ * signed XDR must be retained for replay instead of discarded. The API
+ * encodes its error code in the problem `type` slug.
+ */
+const REBUILDABLE_CONFIRM_FAILURES = new Set([
+  "transaction-failed",
+  "transaction-expired",
+  "hash-mismatch",
+  "invalid-xdr",
+  "missing-signature",
+]);
+
+function confirmFailurePermitsRebuild(error: unknown): boolean {
+  if (!(error instanceof ApiClientError)) return false;
+  const payload = error.payload;
+  if (!payload || typeof payload !== "object" || !("type" in payload)) {
+    return false;
+  }
+  const type = (payload as { type?: unknown }).type;
+  return (
+    typeof type === "string" &&
+    REBUILDABLE_CONFIRM_FAILURES.has(type.split("/").pop() ?? "")
+  );
+}
+
 export function useApproveDeposit(id: string): UseApproveDepositResult {
   // useWallet has no `connected` flag: an empty address means no wallet.
   const { address, signXDR } = useWallet();
@@ -129,7 +157,10 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
     if (
       approval &&
       approval.status !== "pending" &&
-      approval.status !== "approved"
+      approval.status !== "approved" &&
+      // A retained signed XDR may still settle after approval expiry; let
+      // the replay below decide instead of blocking it here.
+      !signedXdrRef.current
     ) {
       return;
     }
@@ -159,15 +190,25 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
           lastFailedActionRef.current = null;
           setPhase("done");
           return;
-        } catch {
+        } catch (replayError) {
           const current = await getApproval(id).catch(() => null);
-          if (current && current.status !== "pending" && current.status !== "approved") {
+          if (current?.status === "used" || current?.status === "declined") {
             setApproval(current);
             setTxHash(current.tx_hash);
             signedXdrRef.current = null;
             lastFailedActionRef.current = null;
             setPhase(current.status === "used" ? "done" : "idle");
             return;
+          }
+          // `approved`/`expired` do not prove the submitted deposit did not
+          // settle — the server settles an already-submitted deposit even
+          // after approval expiry. Unless the failure definitively permits
+          // rebuilding, keep the signed XDR and surface the error so the
+          // next retry replays /confirm instead of rebuilding against a
+          // live submitted action.
+          if (!confirmFailurePermitsRebuild(replayError)) {
+            if (current) setApproval(current);
+            throw replayError;
           }
           signedXdrRef.current = null;
         }
