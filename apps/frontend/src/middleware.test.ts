@@ -38,6 +38,7 @@ const FAKE_JWT =
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockFetchUserRole.mockResolvedValue('guest');
 });
 
 describe('middleware', () => {
@@ -132,10 +133,11 @@ describe('middleware', () => {
     const response = await middleware(request);
     expect(response.status).toBe(307);
     expect(new URL(response.headers.get('Location')!).pathname).toBe('/dashboard/guest');
-    expect(mockFetchUserRole).not.toHaveBeenCalled();
+    expect(mockFetchUserRole).toHaveBeenCalledWith(FAKE_JWT);
   });
 
   it('authenticated on /dashboard with user-role cookie host redirects to /dashboard/escrow-dashboard', async () => {
+    mockFetchUserRole.mockResolvedValueOnce('host');
     const request = makeRequest('http://localhost/dashboard', {
       'firebase-token': FAKE_JWT,
       'user-role': 'host',
@@ -143,7 +145,7 @@ describe('middleware', () => {
     const response = await middleware(request);
     expect(response.status).toBe(307);
     expect(new URL(response.headers.get('Location')!).pathname).toBe('/dashboard/escrow-dashboard');
-    expect(mockFetchUserRole).not.toHaveBeenCalled();
+    expect(mockFetchUserRole).toHaveBeenCalledWith(FAKE_JWT);
   });
 
   it('authenticated on /dashboard with no role cookie and fetchUserRole returns guest redirects to /dashboard/guest and sets cookie', async () => {
@@ -173,6 +175,7 @@ describe('middleware', () => {
   });
 
   it('authenticated on /dashboard with user-role cookie admin redirects to /dashboard/users', async () => {
+    mockFetchUserRole.mockResolvedValueOnce('admin');
     const request = makeRequest('http://localhost/dashboard', {
       'firebase-token': FAKE_JWT,
       'user-role': 'admin',
@@ -180,7 +183,7 @@ describe('middleware', () => {
     const response = await middleware(request);
     expect(response.status).toBe(307);
     expect(new URL(response.headers.get('Location')!).pathname).toBe('/dashboard/users');
-    expect(mockFetchUserRole).not.toHaveBeenCalled();
+    expect(mockFetchUserRole).toHaveBeenCalledWith(FAKE_JWT);
   });
 
   it('unrecognised user-role cookie is ignored and the role is re-fetched', async () => {
@@ -243,6 +246,7 @@ describe('middleware', () => {
   });
 
   it('authenticated on /dashboard/guest with user-role cookie host redirects to /dashboard/escrow-dashboard', async () => {
+    mockFetchUserRole.mockResolvedValueOnce('host');
     const request = makeRequest('http://localhost/dashboard/guest', {
       'firebase-token': FAKE_JWT,
       'user-role': 'host',
@@ -253,6 +257,7 @@ describe('middleware', () => {
   });
 
   it('authenticated on /dashboard/guest subpath with user-role cookie host redirects to /dashboard/escrow-dashboard', async () => {
+    mockFetchUserRole.mockResolvedValueOnce('host');
     const request = makeRequest('http://localhost/dashboard/guest/bookings', {
       'firebase-token': FAKE_JWT,
       'user-role': 'host',
@@ -263,6 +268,7 @@ describe('middleware', () => {
   });
 
   it('authenticated on /dashboard/manager with user-role cookie host allows through', async () => {
+    mockFetchUserRole.mockResolvedValueOnce('host');
     const request = makeRequest('http://localhost/dashboard/manager', {
       'firebase-token': FAKE_JWT,
       'user-role': 'host',
@@ -272,6 +278,7 @@ describe('middleware', () => {
   });
 
   it('authenticated on /dashboard/apartments with user-role cookie host allows through', async () => {
+    mockFetchUserRole.mockResolvedValueOnce('host');
     const request = makeRequest('http://localhost/dashboard/apartments', {
       'firebase-token': FAKE_JWT,
       'user-role': 'host',
@@ -293,6 +300,7 @@ describe('middleware', () => {
   });
 
   it('admin is allowed through host-only routes', async () => {
+    mockFetchUserRole.mockResolvedValueOnce('admin');
     const request = makeRequest('http://localhost/dashboard/apartments/new', {
       'firebase-token': FAKE_JWT,
       'user-role': 'admin',
@@ -310,20 +318,22 @@ describe('middleware', () => {
     expect(response.status).toBe(200);
   });
 
-  it('authenticated on /dashboard with fetchUserRole throwing fails open to guest', async () => {
-    mockFetchUserRole.mockRejectedValueOnce(new Error('Network error'));
+  it('does not cache the guest fallback when role lookup is unavailable', async () => {
+    mockFetchUserRole.mockResolvedValueOnce(undefined);
     const request = makeRequest('http://localhost/dashboard', {
       'firebase-token': FAKE_JWT,
     });
     const response = await middleware(request);
     expect(response.status).toBe(307);
     expect(new URL(response.headers.get('Location')!).pathname).toBe('/dashboard/guest');
+    expect(response.headers.get('set-cookie') ?? '').not.toContain('user-role=guest');
   });
 
   it('redirects rejected tokens to login and clears both authentication cookies', async () => {
     mockFetchUserRole.mockResolvedValueOnce(null);
     const request = makeRequest('http://localhost/dashboard/users?tab=active', {
       'firebase-token': FAKE_JWT,
+      'user-role': 'admin',
     });
 
     const response = await middleware(request);
@@ -340,6 +350,7 @@ describe('middleware', () => {
   });
 
   it('authenticated on /dashboard/apartments/new with user-role cookie host allows through', async () => {
+    mockFetchUserRole.mockResolvedValueOnce('host');
     const request = makeRequest('http://localhost/dashboard/apartments/new', {
       'firebase-token': FAKE_JWT,
       'user-role': 'host',
@@ -349,6 +360,7 @@ describe('middleware', () => {
   });
 
   it('admin is allowed on /dashboard/users', async () => {
+    mockFetchUserRole.mockResolvedValueOnce('admin');
     const request = makeRequest('http://localhost/dashboard/users', {
       'firebase-token': FAKE_JWT,
       'user-role': 'admin',
@@ -358,6 +370,7 @@ describe('middleware', () => {
   });
 
   it('admin is allowed on /dashboard/guest', async () => {
+    mockFetchUserRole.mockResolvedValueOnce('admin');
     const request = makeRequest('http://localhost/dashboard/guest', {
       'firebase-token': FAKE_JWT,
       'user-role': 'admin',

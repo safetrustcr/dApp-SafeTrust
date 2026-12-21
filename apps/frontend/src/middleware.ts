@@ -6,7 +6,6 @@ import {
   ROLE_COOKIE,
   ROLE_COOKIE_MAX_AGE,
   dashboardHomeForRole,
-  isUserRole,
   type UserRole,
 } from '@/lib/middleware/roles';
 import { routes, safeNextPath } from '@/lib/routes';
@@ -74,39 +73,32 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
 
   // ── Authenticated user on a dashboard route ────────────────────────────────
   if (isProtectedRoute && token) {
-    // Cookie cache first: a hit costs nothing, a miss costs one API request.
-    // Unrecognised values are treated as a miss, not trusted.
-    const cachedRole = request.cookies.get(ROLE_COOKIE)?.value;
+    // A client-controlled role cookie cannot authorize a request by itself.
     let role: UserRole;
     let roleFetched = false;
 
-    if (isUserRole(cachedRole)) {
-      role = cachedRole;
-    } else {
-      try {
-        const resolvedRole = await fetchUserRole(token);
-        if (resolvedRole === null) {
-          const loginUrl = new URL('/login', request.url);
-          loginUrl.searchParams.set('redirect', `${pathname}${search}`);
-          loginUrl.searchParams.set('reason', 'unauthenticated');
-          const response = NextResponse.redirect(loginUrl);
-          response.cookies.delete('firebase-token');
-          response.cookies.delete(ROLE_COOKIE);
-          return response;
-        }
-        role = resolvedRole;
-      } catch (error) {
-        console.error(
-          'middleware: failed to resolve user role, defaulting to guest',
-          error,
-        );
-        role = DEFAULT_ROLE;
+    try {
+      const resolvedRole = await fetchUserRole(token);
+      if (resolvedRole === null) {
+        const loginUrl = new URL('/login', request.url);
+        loginUrl.searchParams.set('redirect', `${pathname}${search}`);
+        loginUrl.searchParams.set('reason', 'unauthenticated');
+        const response = NextResponse.redirect(loginUrl);
+        response.cookies.delete('firebase-token');
+        response.cookies.delete(ROLE_COOKIE);
+        return response;
       }
-      roleFetched = true;
+      role = resolvedRole ?? DEFAULT_ROLE;
+      roleFetched = resolvedRole !== undefined;
+    } catch (error) {
+      console.error(
+        'middleware: failed to resolve user role, defaulting to guest',
+        error,
+      );
+      role = DEFAULT_ROLE;
     }
 
-    // Only write cookie on a cache miss — TTL measures age since the lookup,
-    // not sliding forward on every navigation.
+    // Never persist the fail-closed guest fallback from a transient API failure.
     const setRoleCookie = (res: NextResponse): NextResponse => {
       if (roleFetched) {
         res.cookies.set(ROLE_COOKIE, role, {

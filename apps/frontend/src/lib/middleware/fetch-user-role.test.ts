@@ -43,29 +43,29 @@ describe('fetchUserRole', () => {
     await expect(fetchUserRole('forged-token')).resolves.toBeNull();
   });
 
-  it('keeps the fail-closed guest role for other API errors', async () => {
+  it('does not turn other API errors into a cacheable guest role', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
 
-    await expect(fetchUserRole('firebase-id-token')).resolves.toBe('guest');
+    await expect(fetchUserRole('firebase-id-token')).resolves.toBeUndefined();
   });
 
-  it('keeps the fail-closed guest role when the API request times out', async () => {
+  it('does not turn API timeouts into a cacheable guest role', async () => {
     const timeout = new Error('The operation was aborted');
     vi.mocked(fetch).mockRejectedValueOnce(timeout);
 
-    await expect(fetchUserRole('firebase-id-token')).resolves.toBe('guest');
+    await expect(fetchUserRole('firebase-id-token')).resolves.toBeUndefined();
     expect(consoleSpy).toHaveBeenCalledWith(
       'fetchUserRole: failed to reach API or request failed',
       timeout,
     );
   });
 
-  it('returns the guest role for an unknown role response', async () => {
+  it('does not cache an unknown role response as guest', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       new Response(JSON.stringify({ role: 'superuser' }), { status: 200 }),
     );
 
-    await expect(fetchUserRole('firebase-id-token')).resolves.toBe('guest');
+    await expect(fetchUserRole('firebase-id-token')).resolves.toBeUndefined();
   });
 
   it('does not request the API without a token', async () => {
