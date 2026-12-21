@@ -74,6 +74,10 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
   // Synchronous guard so a double click cannot build/sign twice.
   const inFlightRef = useRef(false);
   const lastFailedActionRef = useRef<ApproveDepositAction | null>(null);
+  // Signed XDR from the last attempt: if /confirm succeeded but its response
+  // was lost, retry replays /confirm with the same XDR (the server settles
+  // or replays it) instead of rebuilding against a now-used approval.
+  const signedXdrRef = useRef<string | null>(null);
 
   const fail = useCallback((action: ApproveDepositAction, err: unknown) => {
     lastFailedActionRef.current = action;
@@ -142,15 +146,53 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
     setError(null);
     setErrorMessage(null);
     try {
+      // Retry after an uncertain confirmation: replay /confirm with the
+      // retained signed XDR first. If that still fails, reload the approval
+      // before rebuilding — it may already be used (paid) or expired.
+      if (signedXdrRef.current) {
+        setPhase("submitting");
+        try {
+          const replayed = await confirmApproval(id, signedXdrRef.current);
+          setApproval(replayed.approval);
+          setTxHash(replayed.tx_hash ?? replayed.approval.tx_hash);
+          signedXdrRef.current = null;
+          lastFailedActionRef.current = null;
+          setPhase("done");
+          return;
+        } catch {
+          const current = await getApproval(id).catch(() => null);
+          if (current && current.status !== "pending" && current.status !== "approved") {
+            setApproval(current);
+            setTxHash(current.tx_hash);
+            signedXdrRef.current = null;
+            lastFailedActionRef.current = null;
+            setPhase(current.status === "used" ? "done" : "idle");
+            return;
+          }
+          signedXdrRef.current = null;
+        }
+      } else if (approval?.status === "approved") {
+        const current = await getApproval(id).catch(() => null);
+        if (current && current.status !== "pending" && current.status !== "approved") {
+          setApproval(current);
+          setTxHash(current.tx_hash);
+          lastFailedActionRef.current = null;
+          setPhase(current.status === "used" ? "done" : "idle");
+          return;
+        }
+      }
+
       setPhase("building");
       const built = await approveApproval(id);
       setApproval(built.approval);
 
       setPhase("signing");
       const signedXdr = await signXDR(built.unsigned_xdr);
+      signedXdrRef.current = signedXdr;
 
       setPhase("submitting");
       const confirmed = await confirmApproval(id, signedXdr);
+      signedXdrRef.current = null;
       setApproval(confirmed.approval);
       setTxHash(confirmed.tx_hash ?? confirmed.approval.tx_hash);
       lastFailedActionRef.current = null;

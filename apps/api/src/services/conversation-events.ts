@@ -451,16 +451,19 @@ const AGENT_PUSH_COPY: Partial<Record<AgentEventType, { title: string; body: str
 export async function postAgentEvent(eventType: AgentEventType, context: AgentEventContext): Promise<void> {
   const event = buildAgentEvent(eventType, context);
   try {
-    if (context.apartmentId && context.senderAddress) {
+    if (context.apartmentId) {
       const escrowData = await hasuraRequest<{
-        escrows: { contract_id: string }[];
+        escrows: { contract_id: string; sender_address: string }[];
       }>(
         `query AgentEventEscrow($engagementId: String!) {
-           escrows(where: { engagement_id: { _eq: $engagementId } }, limit: 1) { contract_id }
+           escrows(where: { engagement_id: { _eq: $engagementId } }, limit: 1) { contract_id sender_address }
          }`,
         { engagementId: context.engagementId },
       );
       const contractId = escrowData.escrows[0]?.contract_id;
+      // Callers do not pass the guest's wallet; resolve it from the escrow so
+      // the conversation message is not silently skipped.
+      const senderAddress = context.senderAddress ?? escrowData.escrows[0]?.sender_address;
       const tw = contractId
         ? await hasuraRequest<{ trustlessWorkEscrows: { id: string }[] }>(
             `query AgentEventTrustlessEscrow($contractId: String!) {
@@ -470,10 +473,10 @@ export async function postAgentEvent(eventType: AgentEventType, context: AgentEv
           )
         : null;
       const escrowId = tw?.trustlessWorkEscrows[0]?.id;
-      if (escrowId) {
+      if (escrowId && senderAddress) {
         const conversation = await ensureEscrowConversation({
           apartmentId: context.apartmentId,
-          senderAddress: context.senderAddress,
+          senderAddress,
           escrowId,
         });
         if (conversation) {

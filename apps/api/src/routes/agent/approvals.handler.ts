@@ -42,7 +42,7 @@ function logDecision(action: string, row: ApprovalRow, req: AgentRequest): void 
 
 /** POST /api/agent/approvals { reservation_id } — agent session only. */
 export const createApprovalHandler = asyncHandler(async (req: AgentRequest, res: Response) => {
-  const { agentWallet } = requireAgentSession(req);
+  const { uid, agentWallet } = requireAgentSession(req);
   const reservationId = req.body?.reservation_id ?? req.body?.engagement_id;
   if (typeof reservationId !== 'string' || reservationId.trim() === '') {
     throw new ApiError(400, 'RESERVATION_ID_REQUIRED', 'reservation_id is required.');
@@ -50,6 +50,7 @@ export const createApprovalHandler = asyncHandler(async (req: AgentRequest, res:
   const row = await createApprovalRequest({
     engagementId: reservationId,
     agentWallet,
+    guestUserId: uid,
     tenantId: req.tenant ?? 'safetrust',
   });
   void postAgentEvent('agent_booking_created', {

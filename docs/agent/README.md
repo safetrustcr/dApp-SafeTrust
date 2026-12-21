@@ -37,14 +37,14 @@ right guest still gets refused.
 | Method | Path | Actor | Description |
 |---|---|---|---|
 | `POST` | `/api/agent/approvals` | agent | Create a deposit approval request for an engagement; amounts are taken from the escrow, not the request body |
-| `GET` | `/api/agent/approvals` | user, agent | List the guest's approval requests |
+| `GET` | `/api/agent/approvals` | **user only** | List the guest's approval requests |
 | `GET` | `/api/agent/approvals/:id` | user, agent | Fetch one approval request (a lapsed pending/approved request reads as `expired`) |
 | `POST` | `/api/agent/approvals/:id/approve` | **user only** | Guest approves the deposit |
 | `POST` | `/api/agent/approvals/:id/decline` | **user only** | Guest declines the deposit |
 | `POST` | `/api/agent/approvals/:id/confirm` | **user only** | Guest confirms the guest-signed deposit transaction (records its hash; the request becomes `used`) |
 | `GET` | `/api/agent/limits` | user, agent | Read the guest's spending limits (defaults below if never set) |
 | `PUT` | `/api/agent/limits` | **user only** | Set the guest's spending limits |
-| `GET` | `/api/agent/activity` | user, agent | Agent payment activity and current-session spend (see session window rule) |
+| `GET` | `/api/agent/activity` | **user only** | Agent payment activity and current-session spend (see session window rule) |
 
 Approval requests move through `pending → approved → used`, or end as
 `declined` / `expired`. At most one live (`pending` or `approved`) request
@@ -60,7 +60,7 @@ limits, the defaults are:
 | Limit | Default | Meaning |
 |---|---|---|
 | `max_per_call` | `0.1000000` USDC | Most a single agent-paid call (e.g. one x402 request) may cost |
-| `session_budget` | `0.1500000` USDC | Most the agent may spend across one activity session (see below) |
+| `session_budget` | `0.1500000` USDC | Session spend target reported by activity; cumulative enforcement is not implemented yet (see below) |
 | `max_deposit` | `200.0000000` USDC | Largest deposit an approval request may ask the guest to approve |
 
 `max_per_call` must not exceed `session_budget` (validated on `PUT` and by a
@@ -78,8 +78,10 @@ payment timestamps: it is the run of payments **after the last gap of more
 than 2 hours** between consecutive payments. Walking backwards from the most
 recent payment, the session continues while each gap is at most 2 hours and
 stops at the first gap over 2 hours; everything older belongs to a
-previous session. Session spend is the sum over that window, and it is what
-`session_budget` is enforced against.
+previous session. Session spend is the sum over that window and is reported
+against `session_budget`, but cumulative session-budget enforcement is not
+implemented in this change: only `max_per_call` (per paid call) and
+`max_deposit` (per approval request) are enforced server-side today.
 
 ## Guest-signed deposits (#655)
 
@@ -100,7 +102,8 @@ The deposit is the guest's money, so the guest signs for it:
 An agent calling the generic escrow `/submit` path for a deposit is
 **refused** — there is no route by which an agent session submits a deposit
 transaction. Small agent-paid fees are different: those are still paid by the
-agent from its own wallet (subject to `max_per_call` / `session_budget`) and
+agent from its own wallet (subject to `max_per_call`; cumulative
+`session_budget` enforcement is not implemented yet) and
 recorded in the activity ledger; only the deposit itself is guest-signed.
 
 Agent activity also surfaces in the booking conversation as automated

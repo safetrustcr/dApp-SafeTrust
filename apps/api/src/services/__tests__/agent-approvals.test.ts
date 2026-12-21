@@ -2,15 +2,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../hasura.js', () => ({ hasuraRequest: vi.fn(), isUniqueViolation: vi.fn(() => false) }));
 vi.mock('../agent-limits.js', () => ({ assertDepositWithinLimit: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../pending-actions.js', () => ({ expirePendingAction: vi.fn().mockResolvedValue(undefined) }));
 
 import { hasuraRequest } from '../hasura.js';
 import {
   consumeApprovedApproval,
   createApprovalRequest,
   effectiveStatus,
+  expireLapsedApprovals,
+  finalizeUsedApproval,
+  listApprovalsForUser,
+  setApprovalPendingAction,
   toApprovalResponse,
   type ApprovalRow,
 } from '../agent-approvals.js';
+import { expirePendingAction } from '../pending-actions.js';
 import { buildAgentEvent } from '../conversation-events.js';
 
 const requestMock = vi.mocked(hasuraRequest);
@@ -68,6 +74,7 @@ describe('effectiveStatus', () => {
 describe('createApprovalRequest', () => {
   it('copies amounts from the escrow and apartment, never the body', async () => {
     requestMock
+      .mockResolvedValueOnce({ agent_approval_requests: [] })
       .mockResolvedValueOnce({ update_agent_approval_requests: { affected_rows: 0 } })
       .mockResolvedValueOnce({
         escrows: [
@@ -88,11 +95,12 @@ describe('createApprovalRequest', () => {
     const created = await createApprovalRequest({
       engagementId: 'eng-1',
       agentWallet: 'GAGENT',
+      guestUserId: 'guest-1',
       tenantId: 'safetrust',
       now: new Date('2027-01-05T14:30:00Z'),
     });
     expect(created.id).toBe(row.id);
-    const insertVars = requestMock.mock.calls[3][1] as { object: Record<string, unknown> };
+    const insertVars = requestMock.mock.calls[4][1] as { object: Record<string, unknown> };
     expect(insertVars.object).toMatchObject({
       user_id: 'guest-1',
       deposit_amount: '45.0000000',
@@ -104,10 +112,11 @@ describe('createApprovalRequest', () => {
 
   it('404s an unknown reservation', async () => {
     requestMock
+      .mockResolvedValueOnce({ agent_approval_requests: [] })
       .mockResolvedValueOnce({ update_agent_approval_requests: { affected_rows: 0 } })
       .mockResolvedValueOnce({ escrows: [] });
     await expect(
-      createApprovalRequest({ engagementId: 'nope', agentWallet: 'GAGENT', tenantId: 'safetrust' }),
+      createApprovalRequest({ engagementId: 'nope', agentWallet: 'GAGENT', guestUserId: 'guest-1', tenantId: 'safetrust' }),
     ).rejects.toMatchObject({ status: 404 });
   });
 });
@@ -115,6 +124,7 @@ describe('createApprovalRequest', () => {
 describe('consumeApprovedApproval', () => {
   it('refuses submit without an approved request', async () => {
     requestMock
+      .mockResolvedValueOnce({ agent_approval_requests: [] })
       .mockResolvedValueOnce({ update_agent_approval_requests: { affected_rows: 0 } })
       .mockResolvedValueOnce({ agent_approval_requests: [] });
     await expect(consumeApprovedApproval('eng-1')).rejects.toMatchObject({ status: 403 });
@@ -123,6 +133,7 @@ describe('consumeApprovedApproval', () => {
   it('uses an approved request exactly once', async () => {
     const approved = { ...row, status: 'approved' as const };
     requestMock
+      .mockResolvedValueOnce({ agent_approval_requests: [] })
       .mockResolvedValueOnce({ update_agent_approval_requests: { affected_rows: 0 } })
       .mockResolvedValueOnce({ agent_approval_requests: [approved] })
       .mockResolvedValueOnce({
@@ -149,5 +160,83 @@ describe('buildAgentEvent', () => {
     expect(buildAgentEvent('agent_deposit_declined', ctx).event_key).toBe(
       `agent:${row.id}:agent_deposit_declined`,
     );
+  });
+});
+
+describe('guest binding on creation', () => {
+  it("refuses to create an approval for another guest's booking", async () => {
+    requestMock
+      .mockResolvedValueOnce({ agent_approval_requests: [] })
+      .mockResolvedValueOnce({ update_agent_approval_requests: { affected_rows: 0 } })
+      .mockResolvedValueOnce({
+        escrows: [
+          {
+            id: 'escrow-1',
+            engagement_id: 'eng-1',
+            apartment_id: 'apt-1',
+            sender_address: 'GOTHER',
+            amount: '45',
+            status: 'pending_signature',
+            apartment: { id: 'apt-1', price: '150' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ user_wallets: [{ user_id: 'guest-2' }] });
+    await expect(
+      createApprovalRequest({ engagementId: 'eng-1', agentWallet: 'GAGENT', guestUserId: 'guest-1', tenantId: 'safetrust' }),
+    ).rejects.toMatchObject({ status: 403, code: 'APPROVAL_FORBIDDEN' });
+    // No insert was attempted.
+    expect(requestMock.mock.calls.some(([q]) => String(q).includes('insert_agent_approval_requests_one'))).toBe(false);
+  });
+});
+
+describe('listApprovalsForUser query shape', () => {
+  it('declares no $status variable when unfiltered', async () => {
+    requestMock.mockResolvedValueOnce({ agent_approval_requests: [] });
+    await listApprovalsForUser('guest-1');
+    const [query, variables] = requestMock.mock.calls[0];
+    expect(String(query)).not.toContain('$status');
+    expect(variables).toEqual({ userId: 'guest-1' });
+  });
+
+  it('declares and sends $status when filtered', async () => {
+    requestMock.mockResolvedValueOnce({ agent_approval_requests: [] });
+    await listApprovalsForUser('guest-1', 'pending');
+    const [query, variables] = requestMock.mock.calls[0];
+    expect(String(query)).toContain('$status: String!');
+    expect(variables).toEqual({ userId: 'guest-1', status: 'pending' });
+  });
+});
+
+describe('expiry and pending-action link', () => {
+  it('expires the linked built action with its approval', async () => {
+    requestMock
+      .mockResolvedValueOnce({ agent_approval_requests: [{ id: row.id, pending_action_id: 'pending-1' }] })
+      .mockResolvedValueOnce({ update_agent_approval_requests: { affected_rows: 1 } });
+    await expect(expireLapsedApprovals(new Date('2027-01-05T15:00:00Z'))).resolves.toBe(1);
+    expect(expirePendingAction).toHaveBeenCalledWith('pending-1');
+  });
+
+  it('refuses the pending-action link once the approval is not approved/unexpired', async () => {
+    requestMock.mockResolvedValueOnce({ update_agent_approval_requests: { affected_rows: 0 } });
+    await expect(setApprovalPendingAction(row.id, 'pending-1')).resolves.toBe(false);
+    expect(String(requestMock.mock.calls[0][0])).toContain('expires_at: { _gt: $now }');
+  });
+});
+
+describe('finalizeUsedApproval', () => {
+  it('finalizes an approval that expired while submission was in flight', async () => {
+    requestMock.mockResolvedValueOnce({
+      update_agent_approval_requests: { returning: [{ ...row, status: 'used', tx_hash: 'hash-1' }] },
+    });
+    await expect(finalizeUsedApproval(row.id, 'hash-1')).resolves.toMatchObject({ status: 'used' });
+    expect(requestMock.mock.calls[0][1]).toMatchObject({ from: ['approved', 'expired'] });
+  });
+
+  it('returns null instead of fabricating used for a declined approval', async () => {
+    requestMock
+      .mockResolvedValueOnce({ update_agent_approval_requests: { returning: [] } })
+      .mockResolvedValueOnce({ agent_approval_requests: [{ ...row, status: 'declined' }] });
+    await expect(finalizeUsedApproval(row.id, 'hash-1')).resolves.toBeNull();
   });
 });

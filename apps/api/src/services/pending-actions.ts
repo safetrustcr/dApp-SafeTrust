@@ -176,3 +176,19 @@ export async function markFailed(id: string): Promise<void> {
     { id },
   );
 }
+
+/**
+ * Shortens a built row's expiry to `cap` when it would otherwise outlive it
+ * (an agent deposit action must not outlive its approval). Never extends.
+ */
+export async function capPendingActionExpiry(id: string, cap: Date): Promise<void> {
+  await hasuraRequest(
+    `mutation CapPendingActionExpiry($id: uuid!, $cap: timestamptz!) {
+       update_escrow_pending_actions(
+         where: { id: { _eq: $id }, status: { _eq: "built" }, expires_at: { _gt: $cap } }
+         _set: { expires_at: $cap }
+       ) { affected_rows }
+     }`,
+    { id, cap: cap.toISOString() },
+  );
+}

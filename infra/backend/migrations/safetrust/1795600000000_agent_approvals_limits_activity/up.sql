@@ -9,7 +9,7 @@
 CREATE TABLE IF NOT EXISTS public.agent_approval_requests (
   id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id         varchar(255) NOT NULL DEFAULT 'safetrust',
-  user_id           text NOT NULL REFERENCES public.users(id),
+  user_id           text NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   escrow_id         uuid REFERENCES public.escrows(id) ON DELETE SET NULL,
   engagement_id     text NOT NULL,
   apartment_id      uuid REFERENCES public.apartments(id) ON DELETE SET NULL,
@@ -41,7 +41,7 @@ CREATE INDEX IF NOT EXISTS idx_agent_approval_requests_expires_at
   ON public.agent_approval_requests (expires_at);
 
 CREATE TABLE IF NOT EXISTS public.agent_spending_limits (
-  user_id        text PRIMARY KEY REFERENCES public.users(id),
+  user_id        text PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
   tenant_id      varchar(255) NOT NULL DEFAULT 'safetrust',
   max_per_call   numeric(20, 7) NOT NULL CHECK (max_per_call > 0),
   session_budget numeric(20, 7) NOT NULL CHECK (session_budget > 0),
@@ -49,13 +49,17 @@ CREATE TABLE IF NOT EXISTS public.agent_spending_limits (
   asset_code     varchar(10) NOT NULL DEFAULT 'USDC',
   updated_at     timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT agent_spending_limits_max_per_call_within_session
-    CHECK (max_per_call <= session_budget)
+    CHECK (max_per_call <= session_budget),
+  -- Hasura returns numeric as JSON numbers; keep limits in the range a JSON
+  -- number preserves exactly at 7 decimals (mirrors MAX_AGENT_LIMIT).
+  CONSTRAINT agent_spending_limits_precision_safe
+    CHECK (max_per_call <= 100000000 AND session_budget <= 100000000 AND max_deposit <= 100000000)
 );
 
 CREATE TABLE IF NOT EXISTS public.agent_payments (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id      varchar(255) NOT NULL DEFAULT 'safetrust',
-  user_id        text NOT NULL REFERENCES public.users(id),
+  user_id        text NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   agent_wallet   text,
   kind           text,
   protocol       text NOT NULL DEFAULT 'x402',

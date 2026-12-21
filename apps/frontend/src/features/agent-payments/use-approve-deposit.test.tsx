@@ -211,4 +211,30 @@ describe("useApproveDeposit", () => {
     expect(result.current.phase).toBe("idle");
     expect(result.current.approval).toEqual(PENDING);
   });
+
+  it("replays confirm with the retained XDR when its response was lost", async () => {
+    mocks.confirmApproval.mockRejectedValueOnce(new Error("network lost"));
+    const { result } = await renderLoaded();
+
+    await act(async () => {
+      await result.current.approve();
+    });
+    expect(result.current.phase).toBe("failed");
+    expect(result.current.approval?.status).toBe("approved");
+
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(result.current.phase).toBe("done");
+    expect(result.current.approval?.status).toBe("used");
+    // Built and signed once; only the confirmation was replayed.
+    expect(mocks.approveApproval).toHaveBeenCalledTimes(1);
+    expect(mocks.signXDR).toHaveBeenCalledTimes(1);
+    expect(mocks.confirmApproval).toHaveBeenCalledTimes(2);
+    expect(mocks.confirmApproval).toHaveBeenLastCalledWith(
+      "approval-1",
+      "SIGNED_XDR",
+    );
+  });
 });

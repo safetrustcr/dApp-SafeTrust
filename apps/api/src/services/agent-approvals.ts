@@ -11,6 +11,7 @@ import { ApiError } from '../http/api-error.js';
 import { formatAmount, toStroops } from './agent-money.js';
 import { assertDepositWithinLimit } from './agent-limits.js';
 import { hasuraRequest, isUniqueViolation } from './hasura.js';
+import { expirePendingAction } from './pending-actions.js';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'declined' | 'expired' | 'used';
 
@@ -123,6 +124,8 @@ export async function createApprovalRequest(params: {
   engagementId: string;
   agentWallet: string;
   tenantId: string;
+  /** Authenticated guest the agent session belongs to; creation is bound to them. */
+  guestUserId: string;
   now?: Date;
 }): Promise<ApprovalRow> {
   const now = params.now ?? new Date();
@@ -152,6 +155,12 @@ export async function createApprovalRequest(params: {
   const userId = wallets.user_wallets[0]?.user_id;
   if (!userId) {
     throw new ApiError(422, 'GUEST_WALLET_NOT_REGISTERED', 'The guest wallet for this booking is not registered.');
+  }
+  // An agent may only create approvals for its own guest: without this, an
+  // agent for guest A could create (and then poll) guest B's approval and
+  // read B's apartment and amounts from the response.
+  if (userId !== params.guestUserId) {
+    throw new ApiError(403, 'APPROVAL_FORBIDDEN', 'This booking belongs to another guest.');
   }
 
   const deposit = formatAmount(escrow.amount);
@@ -201,14 +210,18 @@ export async function getApprovalById(id: string): Promise<ApprovalRow | null> {
 }
 
 export async function listApprovalsForUser(userId: string, status?: string): Promise<ApprovalRow[]> {
-  const where = status
-    ? '{ user_id: { _eq: $userId }, status: { _eq: $status } }'
-    : '{ user_id: { _eq: $userId } }';
+  // Declare $status only when the filter uses it: Hasura rejects operations
+  // with unused variable declarations.
+  const query = status
+    ? `query ApprovalsForUser($userId: String!, $status: String!) {
+         agent_approval_requests(where: { user_id: { _eq: $userId }, status: { _eq: $status } }, order_by: { created_at: desc }, limit: 50) { ${FIELDS} }
+       }`
+    : `query ApprovalsForUser($userId: String!) {
+         agent_approval_requests(where: { user_id: { _eq: $userId } }, order_by: { created_at: desc }, limit: 50) { ${FIELDS} }
+       }`;
   const data = await hasuraRequest<{ agent_approval_requests: ApprovalRow[] }>(
-    `query ApprovalsForUser($userId: String!, $status: String) {
-       agent_approval_requests(where: ${where}, order_by: { created_at: desc }, limit: 50) { ${FIELDS} }
-     }`,
-    { userId, status: status ?? null },
+    query,
+    status ? { userId, status } : { userId },
   );
   return data.agent_approval_requests;
 }
@@ -238,8 +251,25 @@ export async function transitionApproval(
   return data.update_agent_approval_requests.returning[0] ?? null;
 }
 
-/** Marks lapsed pending/approved requests expired (also enforced on read). */
+/**
+ * Marks lapsed pending/approved requests expired (also enforced on read) and
+ * expires any still-built deposit action linked to them, so an expired
+ * approval never leaves a signable XDR behind.
+ */
 export async function expireLapsedApprovals(now = new Date()): Promise<number> {
+  const lapsed = await hasuraRequest<{
+    agent_approval_requests: { id: string; pending_action_id: string | null }[];
+  }>(
+    `query LapsedApprovals($now: timestamptz!) {
+       agent_approval_requests(
+         where: { status: { _in: ["pending", "approved"] }, expires_at: { _lte: $now } }
+       ) { id pending_action_id }
+     }`,
+    { now: now.toISOString() },
+  );
+  for (const row of lapsed.agent_approval_requests) {
+    if (row.pending_action_id) await expirePendingAction(row.pending_action_id);
+  }
   const data = await hasuraRequest<{ update_agent_approval_requests: { affected_rows: number } }>(
     `mutation ExpireLapsedApprovals($now: timestamptz!) {
        update_agent_approval_requests(
@@ -279,15 +309,52 @@ export async function consumeApprovedApproval(engagementId: string): Promise<App
   return used;
 }
 
-/** Records which pending action holds the guest's unsigned deposit XDR. */
-export async function setApprovalPendingAction(id: string, pendingActionId: string): Promise<void> {
-  await hasuraRequest(
+/**
+ * Records which pending action holds the guest's unsigned deposit XDR.
+ * Only an approved, unexpired request may take the link: if the approval
+ * lapsed while the XDR was building, this returns false and the caller must
+ * expire the built action instead of handing out a signable transaction.
+ */
+export async function setApprovalPendingAction(
+  id: string,
+  pendingActionId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const data = await hasuraRequest<{
+    update_agent_approval_requests: { affected_rows: number };
+  }>(
     `mutation SetApprovalPendingAction($id: uuid!, $pendingActionId: uuid!, $now: timestamptz!) {
        update_agent_approval_requests(
-         where: { id: { _eq: $id } }
+         where: { id: { _eq: $id }, status: { _eq: "approved" }, expires_at: { _gt: $now } }
          _set: { pending_action_id: $pendingActionId, updated_at: $now }
        ) { affected_rows }
      }`,
-    { id, pendingActionId, now: new Date().toISOString() },
+    { id, pendingActionId, now: now.toISOString() },
   );
+  return data.update_agent_approval_requests.affected_rows === 1;
+}
+
+/** The approval linked to a pending action, if any (recovery paths). */
+export async function getApprovalByPendingAction(pendingActionId: string): Promise<ApprovalRow | null> {
+  const data = await hasuraRequest<{ agent_approval_requests: ApprovalRow[] }>(
+    `query ApprovalByPendingAction($pendingActionId: uuid!) {
+       agent_approval_requests(where: { pending_action_id: { _eq: $pendingActionId } }, limit: 1) { ${FIELDS} }
+     }`,
+    { pendingActionId },
+  );
+  return data.agent_approval_requests[0] ?? null;
+}
+
+/**
+ * Records a paid deposit as `used` from the persisted row. An approval that
+ * expired while its submission was in flight still finalizes — the money
+ * moved, so `used` is the truth — but a row in any other state (declined, or
+ * used by a different transaction) returns null instead of a fabricated
+ * success.
+ */
+export async function finalizeUsedApproval(id: string, txHash: string): Promise<ApprovalRow | null> {
+  const used = await transitionApproval(id, ['approved', 'expired'], 'used', { tx_hash: txHash });
+  if (used) return used;
+  const current = await getApprovalById(id);
+  return current?.status === 'used' && current.tx_hash === txHash ? current : null;
 }

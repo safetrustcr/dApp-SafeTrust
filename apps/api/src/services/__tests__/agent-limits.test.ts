@@ -38,6 +38,17 @@ describe('validateLimitsInput', () => {
     }
   });
 
+  it('rejects limits too large for JSON-number numeric reads to preserve', () => {
+    expect(() =>
+      validateLimitsInput({ max_per_call: '0.005', session_budget: '0.15', max_deposit: '1073741824.0000001' }),
+    ).toThrow(/max_deposit/);
+    // The cap boundary itself round-trips exactly through a JSON number.
+    expect(formatAmount(Number('99999999.9999999'))).toBe('99999999.9999999');
+    expect(
+      validateLimitsInput({ max_per_call: '0.005', session_budget: '0.15', max_deposit: '100000000' }).max_deposit,
+    ).toBe('100000000.0000000');
+  });
+
   it('rejects max_per_call above session_budget', () => {
     expect(() =>
       validateLimitsInput({ max_per_call: '0.20', session_budget: '0.15', max_deposit: '200' }),

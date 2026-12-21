@@ -5,7 +5,8 @@ vi.mock('../../../services/agent-approvals.js', async (importOriginal) => ({
   getApprovalById: vi.fn(),
   transitionApproval: vi.fn(),
   expireLapsedApprovals: vi.fn().mockResolvedValue(0),
-  setApprovalPendingAction: vi.fn().mockResolvedValue(undefined),
+  setApprovalPendingAction: vi.fn().mockResolvedValue(true),
+  finalizeUsedApproval: vi.fn(),
   listApprovalsForUser: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../../../services/agent-limits.js', async (importOriginal) => ({
@@ -35,10 +36,20 @@ vi.mock('../../escrow/build-escrow-action.js', () => ({
 }));
 vi.mock('../../../services/pending-actions.js', () => ({
   expirePendingAction: vi.fn().mockResolvedValue(undefined),
+  capPendingActionExpiry: vi.fn().mockResolvedValue(undefined),
   getPendingActionByHash: vi.fn(),
   claimForSubmission: vi.fn().mockResolvedValue(true),
   releaseClaim: vi.fn().mockResolvedValue(undefined),
+  markConfirmed: vi.fn().mockResolvedValue(undefined),
+  markFailed: vi.fn().mockResolvedValue(undefined),
   isExpired: vi.fn(() => false),
+}));
+vi.mock('../../../services/hotel-reservation-escrow.js', () => ({
+  assertHotelEngagementPayable: vi.fn().mockResolvedValue(undefined),
+  holdRoomForSubmission: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../../services/stellar-confirm.js', () => ({
+  confirmTransaction: vi.fn().mockResolvedValue('unknown'),
 }));
 vi.mock('../../../lib/stellar-xdr.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -52,13 +63,17 @@ vi.mock('../../escrow/submitted-effects.js', () => ({
   applySubmittedAction: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { getApprovalById, transitionApproval, type ApprovalRow } from '../../../services/agent-approvals.js';
+import { finalizeUsedApproval, getApprovalById, setApprovalPendingAction, transitionApproval, type ApprovalRow } from '../../../services/agent-approvals.js';
 import { approveApprovalHandler } from '../approve.handler.js';
 import { declineApprovalHandler, listApprovalsHandler } from '../approvals.handler.js';
 import { putLimitsHandler } from '../limits.handler.js';
 import { getActivityHandler } from '../activity.handler.js';
 import { confirmApprovalHandler } from '../confirm.handler.js';
-import { getPendingActionByHash } from '../../../services/pending-actions.js';
+import { expirePendingAction, getPendingActionByHash, releaseClaim } from '../../../services/pending-actions.js';
+import { holdRoomForSubmission } from '../../../services/hotel-reservation-escrow.js';
+import { confirmTransaction } from '../../../services/stellar-confirm.js';
+import { trustlessWorkRequest } from '../../../services/trustlesswork.js';
+import { applySubmittedAction } from '../../escrow/submitted-effects.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const pending: ApprovalRow = {
@@ -192,12 +207,90 @@ describe('guest-signed deposit confirm (#655)', () => {
   it('submits the guest-signed deposit and marks the approval used', async () => {
     vi.mocked(getApprovalById).mockResolvedValue(approved);
     vi.mocked(getPendingActionByHash).mockResolvedValue(livePending as never);
-    vi.mocked(transitionApproval).mockResolvedValue({ ...approved, status: 'used', tx_hash: 'hash-1' });
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({ ...approved, status: 'used', tx_hash: 'hash-1' });
     const { res, error } = await invoke(confirmApprovalHandler as Handler, {
       ...guestReq,
       body: { signed_xdr: 'SIGNED' },
     });
     expect(error).toBeUndefined();
     expect(res.body).toMatchObject({ status: 'used', tx_hash: 'hash-1' });
+  });
+});
+
+describe('review-fix regressions', () => {
+  const approved = { ...pending, status: 'approved' as const, pending_action_id: 'pending-1' };
+  const livePending = {
+    id: 'pending-1',
+    engagement_id: 'eng-1',
+    contract_id: 'C1',
+    action: 'agent_deposit',
+    tx_hash: 'hash-1',
+    unsigned_xdr: 'UNSIGNED',
+    built_for_uid: 'guest-1',
+    signer_address: 'GGUEST',
+    payload: { amount: 45 },
+    status: 'built',
+    created_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+    submitted_at: null,
+    confirmed_at: null,
+  };
+  const confirmReq = { ...guestReq, body: { signed_xdr: 'SIGNED' } };
+
+  it('refuses approve when the approval expired during the build', async () => {
+    vi.mocked(getApprovalById).mockResolvedValue(pending);
+    vi.mocked(transitionApproval).mockResolvedValue({ ...pending, status: 'approved' });
+    vi.mocked(setApprovalPendingAction).mockResolvedValue(false);
+    const { error } = await invoke(approveApprovalHandler as Handler, guestReq);
+    expect(error).toMatchObject({ status: 409, code: 'APPROVAL_EXPIRED' });
+    expect(expirePendingAction).toHaveBeenCalledWith('pending-1');
+  });
+
+  it('checks the hotel hold before claiming the deposit', async () => {
+    vi.mocked(getApprovalById).mockResolvedValue(approved);
+    vi.mocked(getPendingActionByHash).mockResolvedValue(livePending as never);
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({ ...approved, status: 'used', tx_hash: 'hash-1' });
+    const { error } = await invoke(confirmApprovalHandler as Handler, confirmReq);
+    expect(error).toBeUndefined();
+    expect(holdRoomForSubmission).toHaveBeenCalledWith('eng-1');
+  });
+
+  it('returns ACTION_IN_FLIGHT for an active claim instead of marking used', async () => {
+    vi.mocked(getApprovalById).mockResolvedValue(approved);
+    vi.mocked(getPendingActionByHash).mockResolvedValue({ ...livePending, status: 'submitted' } as never);
+    vi.mocked(confirmTransaction).mockResolvedValue('unknown');
+    const { error } = await invoke(confirmApprovalHandler as Handler, confirmReq);
+    expect(error).toMatchObject({ status: 409, code: 'ACTION_IN_FLIGHT' });
+    expect(finalizeUsedApproval).not.toHaveBeenCalled();
+  });
+
+  it('settles a ledger-confirmed claim on confirm retry', async () => {
+    vi.mocked(getApprovalById).mockResolvedValue(approved);
+    vi.mocked(getPendingActionByHash).mockResolvedValue({ ...livePending, status: 'submitted' } as never);
+    vi.mocked(confirmTransaction).mockResolvedValue('success');
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({ ...approved, status: 'used', tx_hash: 'hash-1' });
+    const { res, error } = await invoke(confirmApprovalHandler as Handler, confirmReq);
+    expect(error).toBeUndefined();
+    expect(res.body).toMatchObject({ status: 'used', replay: true });
+    expect(applySubmittedAction).toHaveBeenCalled();
+  });
+
+  it('keeps the claim when effects fail after Trustless Work accepted', async () => {
+    vi.mocked(getApprovalById).mockResolvedValue(approved);
+    vi.mocked(getPendingActionByHash).mockResolvedValue(livePending as never);
+    vi.mocked(applySubmittedAction).mockRejectedValueOnce(new Error('db down'));
+    const { error } = await invoke(confirmApprovalHandler as Handler, confirmReq);
+    expect(error).toMatchObject({ status: 502, code: 'ESCROW_SYNC_FAILED' });
+    expect(releaseClaim).not.toHaveBeenCalled();
+    expect(finalizeUsedApproval).not.toHaveBeenCalled();
+  });
+
+  it('releases the claim when Trustless Work rejects the submission', async () => {
+    vi.mocked(getApprovalById).mockResolvedValue(approved);
+    vi.mocked(getPendingActionByHash).mockResolvedValue(livePending as never);
+    vi.mocked(trustlessWorkRequest).mockRejectedValueOnce(new Error('rejected'));
+    const { error } = await invoke(confirmApprovalHandler as Handler, confirmReq);
+    expect(error).toMatchObject({ status: 502, code: 'TRUSTLESS_WORK_SUBMIT_FAILED' });
+    expect(releaseClaim).toHaveBeenCalledWith('pending-1');
   });
 });

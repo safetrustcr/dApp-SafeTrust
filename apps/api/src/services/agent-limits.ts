@@ -55,6 +55,16 @@ export async function getAgentLimits(userId: string): Promise<AgentLimits> {
 
 export type LimitsInput = { max_per_call: unknown; session_budget: unknown; max_deposit: unknown };
 
+/**
+ * Largest limit the API accepts. Hasura returns numeric columns as JSON
+ * numbers (the deployment does not stringify numerics), and a JSON number
+ * only preserves 7-decimal values exactly below ~1.3e8; capping limits at
+ * 100M USDC keeps every stored limit round-tripping through that boundary
+ * without losing its last decimal. The same bound is a CHECK constraint on
+ * agent_spending_limits.
+ */
+export const MAX_AGENT_LIMIT = '100000000.0000000';
+
 /** Validates a PUT body; every failure names the offending field (400). */
 export function validateLimitsInput(body: LimitsInput): Omit<AgentLimits, 'currency' | 'updated_at'> {
   const parsed = {} as Record<keyof LimitsInput, string>;
@@ -62,6 +72,9 @@ export function validateLimitsInput(body: LimitsInput): Omit<AgentLimits, 'curre
     const value = body[field];
     if (!isDecimalString(value) || toStroops(value) <= 0n) {
       throw new ApiError(400, 'INVALID_LIMIT', `${field} must be a decimal string greater than 0 with at most 7 decimals.`);
+    }
+    if (toStroops(value) > toStroops(MAX_AGENT_LIMIT)) {
+      throw new ApiError(400, 'INVALID_LIMIT', `${field} must not exceed ${MAX_AGENT_LIMIT}.`);
     }
     parsed[field] = formatAmount(value);
   }

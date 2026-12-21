@@ -3,17 +3,29 @@
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentApproval } from "@/lib/api/agent-approvals";
 
-import { ApprovalCard, type ApprovalCardProps } from "./ApprovalCard";
+import {
+  ApprovalCard,
+  type GuestSignedApprovalCardProps,
+} from "./ApprovalCard";
 
 vi.mock("@/lib/firebase", () => ({
   auth: { currentUser: null },
 }));
 
-afterEach(cleanup);
+beforeEach(() => {
+  // Pin the clock before the fixture's 2027-01-01 expiry so the expiry
+  // assertion does not start failing once that date passes.
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-19T00:00:00.000Z"));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const PENDING: AgentApproval = {
   id: "approval-1",
@@ -36,8 +48,8 @@ const PENDING: AgentApproval = {
   tx_hash: null,
 };
 
-function renderCard(overrides: Partial<ApprovalCardProps> = {}) {
-  const props: ApprovalCardProps = {
+function renderCard(overrides: Partial<GuestSignedApprovalCardProps> = {}) {
+  const props: GuestSignedApprovalCardProps = {
     approval: PENDING,
     phase: "idle",
     walletConnected: true,

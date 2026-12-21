@@ -11,6 +11,8 @@
  * status forward only after ledger confirmation, call it here instead of writing
  * status directly.
  */
+import { ConcurrentTransitionError } from '../../domain/escrow-state.js';
+import { hasuraRequest } from '../../services/hasura.js';
 import { confirmPaidReservation, syncHotelEscrowTransaction } from '../../services/hotel-reservation-escrow.js';
 import type { PendingAction } from '../../services/pending-actions.js';
 import { setPendingContractId } from '../../services/pending-actions.js';
@@ -62,7 +64,7 @@ export async function applySubmittedAction(pending: PendingAction, ctx: SubmitCo
       break;
     case 'fund':
     case 'agent_deposit':
-      await dbFundEscrow(contractId, Number(p.amount), pending.engagement_id, ctx.txHash);
+      await fundEscrowIdempotently(contractId, Number(p.amount), pending.engagement_id, ctx.txHash);
       // Mark hotel reservation as confirmed when escrow is funded
       await confirmPaidReservation(pending.engagement_id);
       break;
@@ -86,4 +88,38 @@ export async function applySubmittedAction(pending: PendingAction, ctx: SubmitCo
     const status = { initialize: 'created', fund: 'funded', agent_deposit: 'funded', mark_milestone_completed: 'funded', approve_milestone: 'milestone_approved', release_funds: 'completed', dispute: 'disputed', resolve_dispute: 'resolved' }[pending.action];
     await syncHotelEscrowTransaction(pending.engagement_id.slice('hotel:'.length), contractId, pending.signer_address, status);
   }
+}
+
+/**
+ * Funds the escrow unless a previous attempt already did. Recovery retries
+ * (confirm retry, recover-from-txhash) re-run the submitted effects after a
+ * partial failure — e.g. funding committed but the hotel confirmation did
+ * not — and must complete the remaining effects instead of failing on the
+ * already-applied created → funded transition.
+ */
+async function fundEscrowIdempotently(
+  contractId: string,
+  amount: number,
+  engagementId: string,
+  txHash: string,
+): Promise<void> {
+  if (await escrowAlreadyFunded(contractId)) return;
+  try {
+    await dbFundEscrow(contractId, amount, engagementId, txHash);
+  } catch (err) {
+    // A concurrent attempt funded it first; that is the goal state.
+    if (err instanceof ConcurrentTransitionError && (await escrowAlreadyFunded(contractId))) return;
+    throw err;
+  }
+}
+
+async function escrowAlreadyFunded(contractId: string): Promise<boolean> {
+  const data = await hasuraRequest<{ escrows: { status: string }[] }>(
+    `query EscrowFundedState($contractId: String!) {
+       escrows(where: { contract_id: { _eq: $contractId } }, limit: 1) { status }
+     }`,
+    { contractId },
+  );
+  const status = data.escrows[0]?.status;
+  return status !== undefined && !['deploying', 'pending_signature', 'created', 'cancelled'].includes(status);
 }
