@@ -58,8 +58,8 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@graphql-codegen/cli": "^5",
-    "@graphql-codegen/typescript": "^4.1.0",
+    "@graphql-codegen/cli": "^8",
+    "@graphql-codegen/typescript": "^7.0.2",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
