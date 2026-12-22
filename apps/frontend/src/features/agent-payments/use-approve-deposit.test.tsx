@@ -281,16 +281,18 @@ describe("useApproveDeposit", () => {
     );
   });
 
-  it("ends terminally when an unsubmitted approval expired before replay", async () => {
-    // First /confirm never reached the server, so the action is still
-    // unsubmitted; after expiry the replay answers APPROVAL_NOT_APPROVED.
-    // Retaining the XDR would make Try again repeat that failure forever.
+  it("preserves the XDR when expiry follows an ambiguous submission", async () => {
+    // First /confirm outcome unknown (response lost): the deposit may have
+    // been submitted. A later expired approval plus APPROVAL_NOT_APPROVED
+    // must not turn that into terminal expiry — the retained XDR and
+    // recovery hash stay for reconciliation via replay.
     mocks.confirmApproval
       .mockRejectedValueOnce(new Error("network lost"))
       .mockRejectedValueOnce(
         new ApiClientError("This request is expired; approve it before confirming.", 409, {
           type: "https://api.safetrust.dev/problems/approval-not-approved",
           detail: "This request is expired; approve it before confirming.",
+          txHash: "hash-1",
         }),
       );
     const { result } = await renderLoaded();
@@ -304,20 +306,24 @@ describe("useApproveDeposit", () => {
     await act(async () => {
       await result.current.retry();
     });
-    expect(result.current.phase).toBe("idle");
+    // Not terminal: still failed/retryable, expired state shown, hash kept.
+    expect(result.current.phase).toBe("failed");
     expect(result.current.approval?.status).toBe("expired");
-    expect(result.current.error).toBeNull();
-    // No rebuild, and no further confirm replay on another retry: the
-    // retained XDR was dropped, so retry reloads instead.
+    expect(result.current.txHash).toBe("hash-1");
     expect(mocks.approveApproval).toHaveBeenCalledTimes(1);
     expect(mocks.signXDR).toHaveBeenCalledTimes(1);
-    expect(mocks.confirmApproval).toHaveBeenCalledTimes(2);
+
+    // Reconciliation replay with the same XDR settles it, no rebuild.
     await act(async () => {
       await result.current.retry();
     });
-    expect(mocks.confirmApproval).toHaveBeenCalledTimes(2);
-    expect(result.current.phase).toBe("idle");
-    expect(result.current.approval?.status).toBe("expired");
+    expect(result.current.phase).toBe("done");
+    expect(mocks.approveApproval).toHaveBeenCalledTimes(1);
+    expect(mocks.signXDR).toHaveBeenCalledTimes(1);
+    expect(mocks.confirmApproval).toHaveBeenLastCalledWith(
+      "approval-1",
+      "SIGNED_XDR",
+    );
   });
 
   it("ends terminally when the first confirm finds the approval expired", async () => {

@@ -56,7 +56,8 @@ vi.mock('../../../lib/stellar-xdr.js', async (importOriginal) => ({
   transactionHash: vi.fn(() => 'hash-1'),
   isSignedBy: vi.fn(() => true),
 }));
-vi.mock('../../../services/trustlesswork.js', () => ({
+vi.mock('../../../services/trustlesswork.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   trustlessWorkRequest: vi.fn().mockResolvedValue({ status: 'SUCCESS' }),
 }));
 vi.mock('../../escrow/submitted-effects.js', () => ({
@@ -72,7 +73,7 @@ import { confirmApprovalHandler } from '../confirm.handler.js';
 import { expirePendingAction, getPendingActionByHash, releaseClaim } from '../../../services/pending-actions.js';
 import { holdRoomForSubmission } from '../../../services/hotel-reservation-escrow.js';
 import { confirmTransaction } from '../../../services/stellar-confirm.js';
-import { trustlessWorkRequest } from '../../../services/trustlesswork.js';
+import { TrustlessWorkRequestError, trustlessWorkRequest } from '../../../services/trustlesswork.js';
 import { applySubmittedAction } from '../../escrow/submitted-effects.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -285,12 +286,29 @@ describe('review-fix regressions', () => {
     expect(finalizeUsedApproval).not.toHaveBeenCalled();
   });
 
-  it('releases the claim when Trustless Work rejects the submission', async () => {
+  it('releases the claim when Trustless Work definitively rejects the submission', async () => {
     vi.mocked(getApprovalById).mockResolvedValue(approved);
     vi.mocked(getPendingActionByHash).mockResolvedValue(livePending as never);
-    vi.mocked(trustlessWorkRequest).mockRejectedValueOnce(new Error('rejected'));
+    // Upstream 4xx rejection, mapped to 422 by trustlessWorkRequest.
+    vi.mocked(trustlessWorkRequest).mockRejectedValueOnce(
+      new TrustlessWorkRequestError('rejected', 422, ['rejected'], {}),
+    );
     const { error } = await invoke(confirmApprovalHandler as Handler, confirmReq);
     expect(error).toMatchObject({ status: 502, code: 'TRUSTLESS_WORK_SUBMIT_FAILED' });
     expect(releaseClaim).toHaveBeenCalledWith('pending-1');
+  });
+
+  it('keeps the claim when the Trustless Work outcome is unknown', async () => {
+    vi.mocked(getApprovalById).mockResolvedValue(approved);
+    vi.mocked(getPendingActionByHash).mockResolvedValue(livePending as never);
+    // Timeout after possible broadcast: the deposit may have landed, so the
+    // claim stays `submitted` for ledger reconciliation on retry.
+    vi.mocked(trustlessWorkRequest).mockRejectedValueOnce(
+      new TrustlessWorkRequestError('timed out', 504, ['timed out']),
+    );
+    const { error } = await invoke(confirmApprovalHandler as Handler, confirmReq);
+    expect(error).toMatchObject({ status: 502, code: 'TRUSTLESS_WORK_SUBMIT_FAILED' });
+    expect(releaseClaim).not.toHaveBeenCalled();
+    expect(finalizeUsedApproval).not.toHaveBeenCalled();
   });
 });

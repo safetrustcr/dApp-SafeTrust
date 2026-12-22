@@ -21,7 +21,7 @@ import {
   type PendingAction,
 } from '../../services/pending-actions.js';
 import { confirmTransaction } from '../../services/stellar-confirm.js';
-import { trustlessWorkRequest } from '../../services/trustlesswork.js';
+import { TrustlessWorkRequestError, trustlessWorkRequest } from '../../services/trustlesswork.js';
 import { applySubmittedAction } from '../escrow/submitted-effects.js';
 import { requireApprovalId, requireUserSession, type AgentRequest } from './agent-auth.js';
 
@@ -108,9 +108,15 @@ export const confirmApprovalHandler = asyncHandler(async (req: AgentRequest, res
       body: { signedXdr },
     });
   } catch (err) {
-    // Rejected (or outcome unknown) before acceptance: release the claim so
-    // the guest can retry, and surface the hash for ledger recovery.
-    await releaseClaim(pending.id);
+    // Release the claim only when Trustless Work definitively rejected the
+    // submission before acceptance. On an outcome-unknown error (timeout,
+    // network, upstream 5xx/429) it may already have accepted and broadcast
+    // the transaction: keep the claim `submitted` so a retry reaches
+    // settleSubmitted and the ledger decides, instead of the action looking
+    // unsubmitted (and terminally expired) while the deposit landed.
+    if (isDefinitiveRejection(err)) {
+      await releaseClaim(pending.id);
+    }
     throw withTxHash(
       err instanceof ApiError
         ? err
@@ -205,6 +211,20 @@ function notFinalized(txHash: string): ApiError {
       retryable: true,
     }),
     txHash,
+  );
+}
+
+/**
+ * Whether a Trustless Work submit error proves the transaction was not
+ * accepted: an upstream 4xx rejection (mapped to 422, 429 excluded upstream)
+ * or missing configuration (500, request never sent). Timeouts (504),
+ * upstream 5xx/429/non-JSON (502) and transport errors leave the outcome
+ * unknown — the transaction may have been broadcast.
+ */
+function isDefinitiveRejection(err: unknown): boolean {
+  return (
+    err instanceof TrustlessWorkRequestError &&
+    (err.statusCode === 422 || err.statusCode === 500)
   );
 }
 

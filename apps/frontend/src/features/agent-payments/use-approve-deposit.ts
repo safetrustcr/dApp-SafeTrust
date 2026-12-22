@@ -88,6 +88,17 @@ function confirmFailurePermitsRebuild(error: unknown): boolean {
   return slug !== null && REBUILDABLE_CONFIRM_FAILURES.has(slug);
 }
 
+/** Recovery hash the API attaches to ambiguous submit failures, if any. */
+function confirmFailureTxHash(error: unknown): string | null {
+  if (!(error instanceof ApiClientError)) return null;
+  const payload = error.payload;
+  if (!payload || typeof payload !== "object" || !("txHash" in payload)) {
+    return null;
+  }
+  const txHash = (payload as { txHash?: unknown }).txHash;
+  return typeof txHash === "string" && txHash.length > 0 ? txHash : null;
+}
+
 export function useApproveDeposit(id: string): UseApproveDepositResult {
   // useWallet has no `connected` flag: an empty address means no wallet.
   const { address, signXDR } = useWallet();
@@ -108,6 +119,12 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
   // was lost, retry replays /confirm with the same XDR (the server settles
   // or replays it) instead of rebuilding against a now-used approval.
   const signedXdrRef = useRef<string | null>(null);
+  // A confirm attempt whose outcome is unknown (response lost, in-flight,
+  // escrow-sync, submit-unknown): the deposit may have been submitted even
+  // if a later response reports the approval expired. Expiry is only
+  // terminal for a genuinely unsubmitted request, so this flag blocks the
+  // terminal-expiry branches below until reconciliation resolves it.
+  const ambiguousSubmissionRef = useRef(false);
 
   const fail = useCallback((action: ApproveDepositAction, err: unknown) => {
     lastFailedActionRef.current = action;
@@ -189,6 +206,7 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
           setApproval(replayed.approval);
           setTxHash(replayed.tx_hash ?? replayed.approval.tx_hash);
           signedXdrRef.current = null;
+          ambiguousSubmissionRef.current = false;
           lastFailedActionRef.current = null;
           setPhase("done");
           return;
@@ -198,21 +216,23 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
             setApproval(current);
             setTxHash(current.tx_hash);
             signedXdrRef.current = null;
+            ambiguousSubmissionRef.current = false;
             lastFailedActionRef.current = null;
             setPhase(current.status === "used" ? "done" : "idle");
             return;
           }
-          // The first /confirm never reached the server (action still
-          // unsubmitted) and the approval has since expired: the server
-          // answers APPROVAL_NOT_APPROVED, which it only sends for an
-          // unsubmitted action, so nothing settled and nothing can settle.
-          // End terminally instead of retaining the XDR for a Try again
-          // that repeats the same failure. An expired GET alone is not
-          // enough — a submitted deposit can still settle after expiry —
-          // so this needs that specific confirm response too.
+          // Genuinely unsubmitted and since expired: the server answers
+          // APPROVAL_NOT_APPROVED and no earlier attempt had an unknown
+          // outcome, so nothing settled and nothing can settle. End
+          // terminally instead of retaining the XDR for a Try again that
+          // repeats the same failure. After an ambiguous submission,
+          // expiry proves nothing — the deposit may have landed — so the
+          // unresolved outcome and signed XDR are preserved below until
+          // reconciliation (a replay) establishes the payment result.
           if (
             current?.status === "expired" &&
-            confirmFailureSlug(replayError) === "approval-not-approved"
+            confirmFailureSlug(replayError) === "approval-not-approved" &&
+            !ambiguousSubmissionRef.current
           ) {
             setApproval(current);
             setTxHash(current.tx_hash);
@@ -228,10 +248,14 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
           // next retry replays /confirm instead of rebuilding against a
           // live submitted action.
           if (!confirmFailurePermitsRebuild(replayError)) {
+            ambiguousSubmissionRef.current = true;
+            const recoveryHash = confirmFailureTxHash(replayError);
+            if (recoveryHash) setTxHash(recoveryHash);
             if (current) setApproval(current);
             throw replayError;
           }
           signedXdrRef.current = null;
+          ambiguousSubmissionRef.current = false;
         }
       } else if (approval?.status === "approved") {
         const current = await getApproval(id).catch(() => null);
@@ -251,20 +275,27 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
       setPhase("signing");
       const signedXdr = await signXDR(built.unsigned_xdr);
       signedXdrRef.current = signedXdr;
+      ambiguousSubmissionRef.current = false;
 
       setPhase("submitting");
       const confirmed = await confirmApproval(id, signedXdr);
       signedXdrRef.current = null;
+      ambiguousSubmissionRef.current = false;
       setApproval(confirmed.approval);
       setTxHash(confirmed.tx_hash ?? confirmed.approval.tx_hash);
       lastFailedActionRef.current = null;
       setPhase("done");
     } catch (err) {
       // Same terminal expiry on the first /confirm (not just a replay):
-      // APPROVAL_NOT_APPROVED for an unsubmitted action plus an expired
-      // approval means the signed XDR can never settle; drop it and show
-      // the expired state instead of offering a retry that must fail.
-      if (confirmFailureSlug(err) === "approval-not-approved") {
+      // APPROVAL_NOT_APPROVED plus an expired approval means the signed
+      // XDR can never settle — but only when no earlier attempt was
+      // ambiguous. After an ambiguous submission the deposit may have
+      // landed, so preserve the XDR and recovery hash for reconciliation
+      // instead of turning it into terminal expiry.
+      if (
+        confirmFailureSlug(err) === "approval-not-approved" &&
+        !ambiguousSubmissionRef.current
+      ) {
         const current = await getApproval(id).catch(() => null);
         if (current?.status === "expired") {
           setApproval(current);
@@ -276,6 +307,16 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
           setPhase("idle");
           return;
         }
+      }
+      if (
+        signedXdrRef.current &&
+        !confirmFailurePermitsRebuild(err) &&
+        confirmFailureSlug(err) !== "approval-not-approved"
+      ) {
+        // Unknown confirm outcome: the submission may have landed.
+        ambiguousSubmissionRef.current = true;
+        const recoveryHash = confirmFailureTxHash(err);
+        if (recoveryHash) setTxHash(recoveryHash);
       }
       fail("approve", err);
     } finally {
