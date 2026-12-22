@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearFirebaseSession } from '../src/lib/firebase-session.js';
-import { apiRequest } from '../src/lib/api.js';
+import { clearFirebaseSession } from '../../src/lib/firebase-session.js';
+import { apiRequest } from '../../src/lib/api.js';
 
 describe('protected apps/api requests', () => {
   beforeEach(() => {
