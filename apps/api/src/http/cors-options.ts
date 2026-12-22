@@ -5,6 +5,7 @@ export function apiCorsOptions(frontendUrl = process.env.FRONTEND_URL): CorsOpti
     origin: frontendUrl ? frontendUrl.split(',').map((origin) => origin.trim()) : ['http://localhost:3001'],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-ID', 'Idempotency-Key'],
+    exposedHeaders: ['PAYMENT-REQUIRED', 'PAYMENT-RESPONSE'],
     credentials: true,
   };
 }

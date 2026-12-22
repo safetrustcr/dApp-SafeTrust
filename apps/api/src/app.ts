@@ -33,6 +33,8 @@ import hotelReservationsRouter from './routes/hotels/reservations.route.js';
 import walletAuthRouter from './routes/auth/wallet-auth.route.js';
 import { isTestnet } from './services/wallet-readiness.js';
 import bidsRouter from './routes/bids/bids.route.js';
+import agentRouter from './routes/agent/agent.route.js';
+import agentBookingsRouter from './routes/bookings/agent-bookings.route.js';
 
 /**
  * Builds the apps/api Express app without binding a port.
@@ -99,6 +101,8 @@ export function createApp(): express.Express {
   app.use('/api/hotels', hotelsRouter);
   app.use('/api/hotel-reservations', hotelReservationsRouter);
   app.use('/api/listings', listingsRouter);
+  app.use('/api/v1/agent', agentRouter);
+  app.use('/api/v1/bookings', agentBookingsRouter);
 
   // Global Problem Details error boundary
   app.use(errorHandler);
