@@ -15,7 +15,7 @@ function collectTestFiles(dir: string): string[] {
     const fullPath = join(dir, entry.name);
     if (entry.isDirectory()) {
       results.push(...collectTestFiles(fullPath));
-    } else if (entry.isFile() && entry.name.endsWith('.test.ts')) {
+    } else if ((entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith('.test.ts')) {
       results.push(relative(TESTS_DIR, fullPath).replaceAll('\\', '/'));
     }
   }
