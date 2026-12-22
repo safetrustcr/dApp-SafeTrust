@@ -7,6 +7,15 @@ export type AuthenticatedUser = {
   /** Firebase's email_verified claim; required before matching accounts by email. */
   email_verified?: boolean;
   role: string;
+  /**
+   * Who is acting (#652): 'user' for the guest's own session, 'agent' for an
+   * AI assistant session minted with the `actor: 'agent'` custom claim.
+   * Agent sessions may request approvals and read limits, but can never
+   * approve, decline, confirm a deposit, or change limits.
+   */
+  actor: 'user' | 'agent';
+  /** The agent's own Stellar wallet (agent sessions only), from its claim. */
+  agent_wallet?: string;
 };
 
 export interface AuthenticatedRequest extends Request {
@@ -55,6 +64,8 @@ export const authenticateFirebase: RequestHandler = async (
       email: decoded.email,
       email_verified: decoded.email_verified,
       role: 'guest', // resolved from DB by downstream middleware/handlers
+      actor: decoded.actor === 'agent' ? 'agent' : 'user',
+      agent_wallet: typeof decoded.agent_wallet === 'string' ? decoded.agent_wallet : undefined,
     };
     next();
   } catch (error: unknown) {
