@@ -25,7 +25,7 @@ describe('escrow mutation tool safety', () => {
         handler: ToolHandler,
       ) => handlers.set(name, handler),
     } as unknown as McpServer;
-    const { registerEscrowTools } = await import('../src/tools/escrow.js');
+    const { registerEscrowTools } = await import('../../src/tools/escrow.js');
     registerEscrowTools(server);
 
     const deploy = await handlers.get('deploy-escrow')!({
@@ -58,7 +58,7 @@ describe('escrow mutation tool safety', () => {
         handler: ToolHandler,
       ) => handlers.set(name, handler),
     } as unknown as McpServer;
-    const { registerEscrowTools } = await import('../src/tools/escrow.js');
+    const { registerEscrowTools } = await import('../../src/tools/escrow.js');
     registerEscrowTools(server);
 
     const result = await handlers.get('deploy-escrow')!({

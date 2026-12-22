@@ -17,6 +17,7 @@ import {
   messageMutationFields,
   notifyEscrowLifecycleParticipants,
   notifyManualMessageRecipient,
+  postAgentEvent,
 } from '../conversation-events.js';
 
 const requestMock = vi.mocked(hasuraRequest);
@@ -176,6 +177,38 @@ describe('escrow lifecycle conversation events', () => {
       tag: 'conversation:conversation-1',
       type: eventType,
     });
+  });
+
+  it('posts agent events without replacing an existing conversation escrow link', async () => {
+    requestMock
+      // AgentEventEscrow
+      .mockResolvedValueOnce({ escrows: [{ contract_id: 'C123', sender_address: 'GUESTWALLET' }] } as never)
+      // AgentEventTrustlessEscrow
+      .mockResolvedValueOnce({ trustlessWorkEscrows: [{ id: 'tw-1' }] } as never)
+      // EscrowConversationParticipants
+      .mockResolvedValueOnce({
+        apartments: [{ id: 'apt-1', name: 'Lake House', owner_id: 'host-1' }],
+        user_wallets: [{ user_id: 'guest-1' }],
+      } as never)
+      // Upsert conflicts with no update columns -> no row returned
+      .mockResolvedValueOnce({ insert_conversations_one: null } as never)
+      // Existing thread lookup
+      .mockResolvedValueOnce({ conversations: [{ id: 'conv-1' }] } as never)
+      // Message insert
+      .mockResolvedValueOnce({ insert_messages_one: { id: 'msg-1' } } as never);
+
+    await postAgentEvent('agent_deposit_declined', {
+      approvalId: 'approval-1',
+      engagementId: 'eng-1',
+      apartmentId: 'apt-1',
+      guestId: 'guest-1',
+    });
+
+    const upsert = String(requestMock.mock.calls[3][0]);
+    expect(upsert).toContain('update_columns: []');
+    expect(upsert).not.toContain('update_columns: [escrow_id]');
+    const messageVars = requestMock.mock.calls[5][1] as { message: { conversation_id: string } };
+    expect(messageVars.message.conversation_id).toBe('conv-1');
   });
 
   it('skips unsupported lifecycle types', async () => {
