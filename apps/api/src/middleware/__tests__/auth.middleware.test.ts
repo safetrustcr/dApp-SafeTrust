@@ -31,8 +31,8 @@ function mockReq(authorization?: string) {
 }
 
 describe('authenticateFirebase', () => {
-  it('attaches the user and calls next on valid token', async () => {
-    mockVerifyIdToken.mockResolvedValueOnce({ uid: 'uid-1', email: 'a@b.c' });
+  it('attaches the user with a guest role without trusting token role claims', async () => {
+    mockVerifyIdToken.mockResolvedValueOnce({ uid: 'uid-1', email: 'a@b.c', role: 'host' });
 
     const req = mockReq('Bearer valid-token');
     const res = mockRes();

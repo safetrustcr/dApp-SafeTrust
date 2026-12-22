@@ -6,6 +6,7 @@ export type AuthenticatedUser = {
   email: string | undefined;
   /** Firebase's email_verified claim; required before matching accounts by email. */
   email_verified?: boolean;
+  /** Placeholder only; never authorize from this field. Use database-backed authorization middleware. */
   role: string;
 };
 
@@ -14,10 +15,9 @@ export interface AuthenticatedRequest extends Request {
 }
 
 /**
- * Verifies the Firebase Bearer token.
- * Sets req.user = { uid, email, email_verified, role: 'guest' } — role is resolved from the
- * DB by the promote-to-host handler or the tenant middleware downstream.
- * The default 'guest' ensures every authenticated request has a typed role.
+ * Verifies the Firebase Bearer token and sets req.user = { uid, email, email_verified, role: 'guest' }.
+ * `role` is NOT loaded from the database here. Never authorize on it directly: use requireAdmin,
+ * isPlatformAdmin or escrow-authz, which read roles from the database.
  */
 const isFirebaseConfigError = (error: unknown): boolean => {
   if (!error || typeof error !== 'object') return false;
@@ -54,7 +54,7 @@ export const authenticateFirebase: RequestHandler = async (
       uid: decoded.uid,
       email: decoded.email,
       email_verified: decoded.email_verified,
-      role: 'guest', // resolved from DB by downstream middleware/handlers
+      role: 'guest', // placeholder; only requireAdmin upgrades it, after a DB check
     };
     next();
   } catch (error: unknown) {
