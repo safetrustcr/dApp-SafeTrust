@@ -59,6 +59,20 @@ export async function expireStaleActions(engagementId: string, action: EscrowAct
 }
 
 /** Moves a specific `built` row to `expired` (e.g. when request parameters changed on retry). */
+/** Bulk form of expirePendingAction: one mutation for many `built` rows. */
+export async function expirePendingActions(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await hasuraRequest(
+    `mutation ExpirePendingActions($ids: [uuid!]!) {
+       update_escrow_pending_actions(
+         where: { id: { _in: $ids }, status: { _eq: "built" } }
+         _set: { status: "expired" }
+       ) { affected_rows }
+     }`,
+    { ids },
+  );
+}
+
 export async function expirePendingAction(id: string): Promise<void> {
   await hasuraRequest(
     `mutation ExpirePendingAction($id: uuid!) {
@@ -174,5 +188,21 @@ export async function markFailed(id: string): Promise<void> {
        ) { affected_rows }
      }`,
     { id },
+  );
+}
+
+/**
+ * Shortens a built row's expiry to `cap` when it would otherwise outlive it
+ * (an agent deposit action must not outlive its approval). Never extends.
+ */
+export async function capPendingActionExpiry(id: string, cap: Date): Promise<void> {
+  await hasuraRequest(
+    `mutation CapPendingActionExpiry($id: uuid!, $cap: timestamptz!) {
+       update_escrow_pending_actions(
+         where: { id: { _eq: $id }, status: { _eq: "built" }, expires_at: { _gt: $cap } }
+         _set: { expires_at: $cap }
+       ) { affected_rows }
+     }`,
+    { id, cap: cap.toISOString() },
   );
 }

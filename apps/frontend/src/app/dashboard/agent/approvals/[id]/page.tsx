@@ -1,15 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { ApprovalStatusView } from "@/features/agent-payments/components/ApprovalStatusView";
 import { APPROVALS_PATH } from "@/features/agent-payments/components/AgentActivityView";
+import { ApprovalStatusView } from "@/features/agent-payments/components/ApprovalStatusView";
+import { GuestSignedApprovalView } from "@/features/agent-payments/components/GuestSignedApprovalView";
 import {
   DEMO_AGENT_WALLET,
   DEMO_APPROVAL_REQUESTS,
   getDemoApprovalRequest,
 } from "@/features/agent-payments/data/demo";
-import { formatUsdc } from "@/features/agent-payments/model/format";
 
 export const metadata: Metadata = {
   title: "Approve the deposit",
@@ -20,14 +19,16 @@ interface ApprovalPageProps {
   params: Promise<{ id: string }>;
 }
 
+/**
+ * One route serves both approval screens that landed on this path: demo
+ * fixture ids (#653) render the demo status view, and every other id is a
+ * live approval request the guest signs with their own wallet (#652/#655).
+ * Unknown live ids surface the API error in the guest-signed view instead of
+ * a static 404, since only the API knows which approval ids exist.
+ */
 export default async function ApprovalPage({ params }: ApprovalPageProps) {
   const { id } = await params;
-  const request = getDemoApprovalRequest(id);
-
-  // A real 404 instead of a 200 page that happens to say "not found", so
-  // crawlers and uptime checks see the unknown id for what it is. The copy
-  // lives in ./not-found.tsx.
-  if (!request) notFound();
+  const demoRequest = getDemoApprovalRequest(id);
 
   return (
     <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-6 sm:py-8">
@@ -39,21 +40,26 @@ export default async function ApprovalPage({ params }: ApprovalPageProps) {
         All approvals
       </Link>
 
-      <ApprovalStatusView
-        request={request}
-        payerWallet={DEMO_AGENT_WALLET.address}
-      />
-
-      <p className="text-xs text-muted-foreground">
-        Demo data: this screen is wired to the fixture in
-        src/features/agent-payments/data/demo.ts until the agent service is
-        live. Nothing here signs, sends or saves anything.
-      </p>
+      {demoRequest ? (
+        <>
+          <ApprovalStatusView
+            request={demoRequest}
+            payerWallet={DEMO_AGENT_WALLET.address}
+          />
+          <p className="text-xs text-muted-foreground">
+            Demo data: this screen is wired to the fixture in
+            src/features/agent-payments/data/demo.ts. Nothing here signs,
+            sends or saves anything.
+          </p>
+        </>
+      ) : (
+        <GuestSignedApprovalView id={id} />
+      )}
     </main>
   );
 }
 
-/** Only the demo requests have a page; anything else is a 404. */
+/** The demo requests are prerendered; live approval ids render on demand. */
 export function generateStaticParams() {
   return DEMO_APPROVAL_REQUESTS.map((request) => ({ id: request.id })).concat([
     { id: "issue-653-approval" },

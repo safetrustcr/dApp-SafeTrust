@@ -84,9 +84,11 @@ export async function buildEscrowAction(opts: {
   action: EscrowAction;
   requireContract?: boolean;
   requestHash?: string;
+  /** Cap the recorded expiry (e.g. an agent deposit must not outlive its approval). */
+  maxExpiresAt?: Date;
   request: (ctx: BuildContext) => BuildRequest | Promise<BuildRequest>;
 }): Promise<BuildResult> {
-  const { uid, engagementId, action, requireContract = true, requestHash } = opts;
+  const { uid, engagementId, action, requireContract = true, requestHash, maxExpiresAt } = opts;
 
   const ctx = await authorizeEscrowAction(uid, engagementId, action).catch(toApiError);
   if (requireContract && !ctx.escrow.contract_id) {
@@ -146,7 +148,7 @@ export async function buildEscrowAction(opts: {
       built_for_uid: uid,
       signer_address: ctx.signer,
       payload: requestHash !== undefined ? { ...payload, _requestHash: requestHash } : payload,
-      expires_at: expiresAt,
+      expires_at: maxExpiresAt && maxExpiresAt < expiresAt ? maxExpiresAt : expiresAt,
     });
     return fromRow(row, false);
   } catch (err) {

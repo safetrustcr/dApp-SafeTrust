@@ -18,3 +18,6 @@
 - "!include public_conversations.yaml"
 - "!include public_messages.yaml"
 - "!include public_escrow_analytics_daily.yaml"
+- "!include public_agent_approval_requests.yaml"
+- "!include public_agent_spending_limits.yaml"
+- "!include public_agent_payments.yaml"
