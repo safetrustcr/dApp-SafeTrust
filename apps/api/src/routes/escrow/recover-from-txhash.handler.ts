@@ -148,6 +148,14 @@ export const recoverFromTxhashHandler = asyncHandler(async (
     const claimed = await claimForSubmission(pendingAction.id);
     if (!claimed) {
       const latest = await getPendingActionByHash(txHash);
+      // The claim winner may have confirmed the agent deposit while its
+      // approval finalization failed; reporting success here would leave
+      // the approval approved/expired. Route a confirmed agent deposit
+      // through the same finalization (retryable 409 on failure). A winner
+      // still in flight, and non-agent actions, keep the immediate response.
+      if (latest?.action === 'agent_deposit' && latest.status === 'confirmed') {
+        await finalizeAgentApproval(latest, txHash);
+      }
       return res.status(200).json(recoveredBody(latest ?? pendingAction, txHash));
     }
   }
@@ -177,9 +185,8 @@ export const recoverFromTxhashHandler = asyncHandler(async (
 async function finalizeAgentApproval(pendingAction: PendingAction, txHash: string): Promise<void> {
   const approval = await getApprovalByPendingAction(pendingAction.id);
   if (!approval) return;
-  const transitioned = approval.status === 'approved' || approval.status === 'expired';
-  const used = await finalizeUsedApproval(approval.id, txHash);
-  if (!used) {
+  const finalized = await finalizeUsedApproval(approval.id, txHash);
+  if (!finalized) {
     const error = new ApiError(
       409,
       'APPROVAL_NOT_FINALIZED',
@@ -189,7 +196,11 @@ async function finalizeAgentApproval(pendingAction: PendingAction, txHash: strin
     error.problemDetails.txHash = txHash;
     throw error;
   }
-  if (transitioned) {
+  // Only the call that actually transitioned the approval notifies: two
+  // concurrent recoveries can both read `approved`, but exactly one wins
+  // the conditional update; the same-hash replay still succeeds silently.
+  if (finalized.transitioned) {
+    const used = finalized.approval;
     void postAgentEvent('agent_deposit_approved', {
       approvalId: used.id,
       engagementId: used.engagement_id,

@@ -280,4 +280,63 @@ describe("useApproveDeposit", () => {
       "SIGNED_XDR",
     );
   });
+
+  it("ends terminally when an unsubmitted approval expired before replay", async () => {
+    // First /confirm never reached the server, so the action is still
+    // unsubmitted; after expiry the replay answers APPROVAL_NOT_APPROVED.
+    // Retaining the XDR would make Try again repeat that failure forever.
+    mocks.confirmApproval
+      .mockRejectedValueOnce(new Error("network lost"))
+      .mockRejectedValueOnce(
+        new ApiClientError("This request is expired; approve it before confirming.", 409, {
+          type: "https://api.safetrust.dev/problems/approval-not-approved",
+          detail: "This request is expired; approve it before confirming.",
+        }),
+      );
+    const { result } = await renderLoaded();
+    mocks.getApproval.mockResolvedValue({ ...PENDING, status: "expired" });
+
+    await act(async () => {
+      await result.current.approve();
+    });
+    expect(result.current.phase).toBe("failed");
+
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.approval?.status).toBe("expired");
+    expect(result.current.error).toBeNull();
+    // No rebuild, and no further confirm replay on another retry: the
+    // retained XDR was dropped, so retry reloads instead.
+    expect(mocks.approveApproval).toHaveBeenCalledTimes(1);
+    expect(mocks.signXDR).toHaveBeenCalledTimes(1);
+    expect(mocks.confirmApproval).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(mocks.confirmApproval).toHaveBeenCalledTimes(2);
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.approval?.status).toBe("expired");
+  });
+
+  it("ends terminally when the first confirm finds the approval expired", async () => {
+    mocks.confirmApproval.mockRejectedValueOnce(
+      new ApiClientError("This request is expired; approve it before confirming.", 409, {
+        type: "https://api.safetrust.dev/problems/approval-not-approved",
+        detail: "This request is expired; approve it before confirming.",
+      }),
+    );
+    const { result } = await renderLoaded();
+    mocks.getApproval.mockResolvedValue({ ...PENDING, status: "expired" });
+
+    await act(async () => {
+      await result.current.approve();
+    });
+
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.approval?.status).toBe("expired");
+    expect(result.current.error).toBeNull();
+    expect(mocks.confirmApproval).toHaveBeenCalledTimes(1);
+  });
 });

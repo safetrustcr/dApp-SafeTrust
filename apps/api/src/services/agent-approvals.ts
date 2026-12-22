@@ -354,9 +354,22 @@ export async function getApprovalByPendingAction(pendingActionId: string): Promi
  * used by a different transaction) returns null instead of a fabricated
  * success.
  */
-export async function finalizeUsedApproval(id: string, txHash: string): Promise<ApprovalRow | null> {
+export type FinalizedApproval = {
+  approval: ApprovalRow;
+  /**
+   * True only for the call whose conditional update actually moved the
+   * approval to `used`. A same-hash replay (including a concurrent recovery
+   * that lost the transition) succeeds with `transitioned: false`, so
+   * callers can notify exactly once instead of once per replay.
+   */
+  transitioned: boolean;
+};
+
+export async function finalizeUsedApproval(id: string, txHash: string): Promise<FinalizedApproval | null> {
   const used = await transitionApproval(id, ['approved', 'expired'], 'used', { tx_hash: txHash });
-  if (used) return used;
+  if (used) return { approval: used, transitioned: true };
   const current = await getApprovalById(id);
-  return current?.status === 'used' && current.tx_hash === txHash ? current : null;
+  return current?.status === 'used' && current.tx_hash === txHash
+    ? { approval: current, transitioned: false }
+    : null;
 }

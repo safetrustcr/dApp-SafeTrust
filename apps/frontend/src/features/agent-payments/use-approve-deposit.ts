@@ -73,17 +73,19 @@ const REBUILDABLE_CONFIRM_FAILURES = new Set([
   "missing-signature",
 ]);
 
-function confirmFailurePermitsRebuild(error: unknown): boolean {
-  if (!(error instanceof ApiClientError)) return false;
+function confirmFailureSlug(error: unknown): string | null {
+  if (!(error instanceof ApiClientError)) return null;
   const payload = error.payload;
   if (!payload || typeof payload !== "object" || !("type" in payload)) {
-    return false;
+    return null;
   }
   const type = (payload as { type?: unknown }).type;
-  return (
-    typeof type === "string" &&
-    REBUILDABLE_CONFIRM_FAILURES.has(type.split("/").pop() ?? "")
-  );
+  return typeof type === "string" ? (type.split("/").pop() ?? null) : null;
+}
+
+function confirmFailurePermitsRebuild(error: unknown): boolean {
+  const slug = confirmFailureSlug(error);
+  return slug !== null && REBUILDABLE_CONFIRM_FAILURES.has(slug);
 }
 
 export function useApproveDeposit(id: string): UseApproveDepositResult {
@@ -200,6 +202,25 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
             setPhase(current.status === "used" ? "done" : "idle");
             return;
           }
+          // The first /confirm never reached the server (action still
+          // unsubmitted) and the approval has since expired: the server
+          // answers APPROVAL_NOT_APPROVED, which it only sends for an
+          // unsubmitted action, so nothing settled and nothing can settle.
+          // End terminally instead of retaining the XDR for a Try again
+          // that repeats the same failure. An expired GET alone is not
+          // enough — a submitted deposit can still settle after expiry —
+          // so this needs that specific confirm response too.
+          if (
+            current?.status === "expired" &&
+            confirmFailureSlug(replayError) === "approval-not-approved"
+          ) {
+            setApproval(current);
+            setTxHash(current.tx_hash);
+            signedXdrRef.current = null;
+            lastFailedActionRef.current = null;
+            setPhase("idle");
+            return;
+          }
           // `approved`/`expired` do not prove the submitted deposit did not
           // settle — the server settles an already-submitted deposit even
           // after approval expiry. Unless the failure definitively permits
@@ -239,6 +260,23 @@ export function useApproveDeposit(id: string): UseApproveDepositResult {
       lastFailedActionRef.current = null;
       setPhase("done");
     } catch (err) {
+      // Same terminal expiry on the first /confirm (not just a replay):
+      // APPROVAL_NOT_APPROVED for an unsubmitted action plus an expired
+      // approval means the signed XDR can never settle; drop it and show
+      // the expired state instead of offering a retry that must fail.
+      if (confirmFailureSlug(err) === "approval-not-approved") {
+        const current = await getApproval(id).catch(() => null);
+        if (current?.status === "expired") {
+          setApproval(current);
+          setTxHash(current.tx_hash);
+          signedXdrRef.current = null;
+          lastFailedActionRef.current = null;
+          setError(null);
+          setErrorMessage(null);
+          setPhase("idle");
+          return;
+        }
+      }
       fail("approve", err);
     } finally {
       inFlightRef.current = false;

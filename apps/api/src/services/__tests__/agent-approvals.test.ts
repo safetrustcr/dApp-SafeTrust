@@ -236,7 +236,10 @@ describe('finalizeUsedApproval', () => {
     requestMock.mockResolvedValueOnce({
       update_agent_approval_requests: { returning: [{ ...row, status: 'used', tx_hash: 'hash-1' }] },
     });
-    await expect(finalizeUsedApproval(row.id, 'hash-1')).resolves.toMatchObject({ status: 'used' });
+    await expect(finalizeUsedApproval(row.id, 'hash-1')).resolves.toMatchObject({
+      approval: { status: 'used' },
+      transitioned: true,
+    });
     expect(requestMock.mock.calls[0][1]).toMatchObject({ from: ['approved', 'expired'] });
   });
 
@@ -245,5 +248,20 @@ describe('finalizeUsedApproval', () => {
       .mockResolvedValueOnce({ update_agent_approval_requests: { returning: [] } })
       .mockResolvedValueOnce({ agent_approval_requests: [{ ...row, status: 'declined' }] });
     await expect(finalizeUsedApproval(row.id, 'hash-1')).resolves.toBeNull();
+  });
+
+  it('reports a same-hash replay as not owning the transition', async () => {
+    // A concurrent recovery already moved the approval to used with this
+    // hash: the replay succeeds but must not claim the transition (and so
+    // must not re-notify).
+    requestMock
+      .mockResolvedValueOnce({ update_agent_approval_requests: { returning: [] } })
+      .mockResolvedValueOnce({
+        agent_approval_requests: [{ ...row, status: 'used', tx_hash: 'hash-1' }],
+      });
+    await expect(finalizeUsedApproval(row.id, 'hash-1')).resolves.toMatchObject({
+      approval: { status: 'used', tx_hash: 'hash-1' },
+      transitioned: false,
+    });
   });
 });

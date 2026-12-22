@@ -207,7 +207,7 @@ describe('guest-signed deposit confirm (#655)', () => {
   it('submits the guest-signed deposit and marks the approval used', async () => {
     vi.mocked(getApprovalById).mockResolvedValue(approved);
     vi.mocked(getPendingActionByHash).mockResolvedValue(livePending as never);
-    vi.mocked(finalizeUsedApproval).mockResolvedValue({ ...approved, status: 'used', tx_hash: 'hash-1' });
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({ approval: { ...approved, status: 'used', tx_hash: 'hash-1' }, transitioned: true } as never);
     const { res, error } = await invoke(confirmApprovalHandler as Handler, {
       ...guestReq,
       body: { signed_xdr: 'SIGNED' },
@@ -249,7 +249,7 @@ describe('review-fix regressions', () => {
   it('checks the hotel hold before claiming the deposit', async () => {
     vi.mocked(getApprovalById).mockResolvedValue(approved);
     vi.mocked(getPendingActionByHash).mockResolvedValue(livePending as never);
-    vi.mocked(finalizeUsedApproval).mockResolvedValue({ ...approved, status: 'used', tx_hash: 'hash-1' });
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({ approval: { ...approved, status: 'used', tx_hash: 'hash-1' }, transitioned: true } as never);
     const { error } = await invoke(confirmApprovalHandler as Handler, confirmReq);
     expect(error).toBeUndefined();
     expect(holdRoomForSubmission).toHaveBeenCalledWith('eng-1');
@@ -268,7 +268,7 @@ describe('review-fix regressions', () => {
     vi.mocked(getApprovalById).mockResolvedValue(approved);
     vi.mocked(getPendingActionByHash).mockResolvedValue({ ...livePending, status: 'submitted' } as never);
     vi.mocked(confirmTransaction).mockResolvedValue('success');
-    vi.mocked(finalizeUsedApproval).mockResolvedValue({ ...approved, status: 'used', tx_hash: 'hash-1' });
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({ approval: { ...approved, status: 'used', tx_hash: 'hash-1' }, transitioned: true } as never);
     const { res, error } = await invoke(confirmApprovalHandler as Handler, confirmReq);
     expect(error).toBeUndefined();
     expect(res.body).toMatchObject({ status: 'used', replay: true });

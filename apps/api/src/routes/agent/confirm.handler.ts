@@ -139,10 +139,10 @@ export const confirmApprovalHandler = asyncHandler(async (req: AgentRequest, res
   }
   await markConfirmed(pending.id);
 
-  const used = await finalizeUsedApproval(row.id, txHash);
-  if (!used) throw notFinalized(txHash);
-  logConfirmed(row, uid, txHash, req);
-  return res.status(200).json({ approval: toApprovalResponse(used), tx_hash: txHash, status: 'used' });
+  const finalized = await finalizeUsedApproval(row.id, txHash);
+  if (!finalized) throw notFinalized(txHash);
+  logConfirmed(row, uid, txHash, req, finalized.transitioned);
+  return res.status(200).json({ approval: toApprovalResponse(finalized.approval), tx_hash: txHash, status: 'used' });
 });
 
 /**
@@ -178,14 +178,16 @@ async function settleSubmitted(row: ApprovalRow, pending: PendingAction, txHash:
     await markConfirmed(pending.id);
   }
 
-  const used = await finalizeUsedApproval(row.id, txHash);
-  if (!used) throw notFinalized(txHash);
-  logConfirmed(row, row.user_id, txHash, req);
-  return { approval: toApprovalResponse(used), tx_hash: txHash, status: 'used' as const, replay: true };
+  const finalized = await finalizeUsedApproval(row.id, txHash);
+  if (!finalized) throw notFinalized(txHash);
+  logConfirmed(row, row.user_id, txHash, req, finalized.transitioned);
+  return { approval: toApprovalResponse(finalized.approval), tx_hash: txHash, status: 'used' as const, replay: true };
 }
 
-function logConfirmed(row: ApprovalRow, uid: string, txHash: string, req: AgentRequest): void {
+function logConfirmed(row: ApprovalRow, uid: string, txHash: string, req: AgentRequest, transitioned: boolean): void {
   console.info('[agent/approvals] deposit confirmed', { approval_id: row.id, user_id: uid, tx_hash: txHash, ip: req.ip });
+  // A same-hash replay that did not own the transition must not re-notify.
+  if (!transitioned) return;
   void postAgentEvent('agent_deposit_approved', {
     approvalId: row.id,
     engagementId: row.engagement_id,

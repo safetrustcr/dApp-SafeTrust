@@ -20,7 +20,7 @@ vi.mock('../../../services/agent-approvals.js', () => ({
 vi.mock('../../../services/conversation-events.js', () => ({ postAgentEvent: vi.fn() }));
 vi.mock('../submitted-effects.js', () => ({ applySubmittedAction: vi.fn() }));
 
-import { getPendingActionByHash, markConfirmed } from '../../../services/pending-actions.js';
+import { claimForSubmission, getPendingActionByHash, markConfirmed } from '../../../services/pending-actions.js';
 import { confirmTransaction } from '../../../services/stellar-confirm.js';
 import { finalizeUsedApproval, getApprovalByPendingAction } from '../../../services/agent-approvals.js';
 import { postAgentEvent } from '../../../services/conversation-events.js';
@@ -92,9 +92,10 @@ describe('POST /api/escrow/recover-from-txhash agent deposit finalization', () =
   it('retries approval finalization on the confirmed replay path and posts the event', async () => {
     vi.mocked(getPendingActionByHash).mockResolvedValue(pendingRow() as never);
     vi.mocked(getApprovalByPendingAction).mockResolvedValue(approvalRow() as never);
-    vi.mocked(finalizeUsedApproval).mockResolvedValue(
-      approvalRow({ status: 'used', tx_hash: TX_HASH }) as never,
-    );
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({
+      approval: approvalRow({ status: 'used', tx_hash: TX_HASH }),
+      transitioned: true,
+    } as never);
 
     const { res, error } = await call();
 
@@ -114,9 +115,10 @@ describe('POST /api/escrow/recover-from-txhash agent deposit finalization', () =
     vi.mocked(getApprovalByPendingAction).mockResolvedValue(
       approvalRow({ status: 'used', tx_hash: TX_HASH }) as never,
     );
-    vi.mocked(finalizeUsedApproval).mockResolvedValue(
-      approvalRow({ status: 'used', tx_hash: TX_HASH }) as never,
-    );
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({
+      approval: approvalRow({ status: 'used', tx_hash: TX_HASH }),
+      transitioned: false,
+    } as never);
 
     const { res, error } = await call();
 
@@ -142,9 +144,10 @@ describe('POST /api/escrow/recover-from-txhash agent deposit finalization', () =
     vi.mocked(getPendingActionByHash).mockResolvedValue(pendingRow({ status: 'submitted' }) as never);
     vi.mocked(confirmTransaction).mockResolvedValue('success' as never);
     vi.mocked(getApprovalByPendingAction).mockResolvedValue(approvalRow() as never);
-    vi.mocked(finalizeUsedApproval).mockResolvedValue(
-      approvalRow({ status: 'used', tx_hash: TX_HASH }) as never,
-    );
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({
+      approval: approvalRow({ status: 'used', tx_hash: TX_HASH }),
+      transitioned: true,
+    } as never);
 
     const { res, error } = await call();
 
@@ -159,6 +162,91 @@ describe('POST /api/escrow/recover-from-txhash agent deposit finalization', () =
     vi.mocked(getPendingActionByHash).mockResolvedValue(
       pendingRow({ action: 'fund', status: 'confirmed' }) as never,
     );
+
+    const { res, error } = await call();
+
+    expect(error).toBeUndefined();
+    expect(res.statusCode).toBe(200);
+    expect(getApprovalByPendingAction).not.toHaveBeenCalled();
+  });
+
+  it('does not post when a concurrent recovery owned the transition', async () => {
+    // Both recoveries read `approved`; this one lost the conditional
+    // update, so finalization reports transitioned: false and the replay
+    // succeeds without a second push.
+    vi.mocked(getPendingActionByHash).mockResolvedValue(pendingRow() as never);
+    vi.mocked(getApprovalByPendingAction).mockResolvedValue(approvalRow() as never);
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({
+      approval: approvalRow({ status: 'used', tx_hash: TX_HASH }),
+      transitioned: false,
+    } as never);
+
+    const { res, error } = await call();
+
+    expect(error).toBeUndefined();
+    expect(res.statusCode).toBe(200);
+    expect(postAgentEvent).not.toHaveBeenCalled();
+  });
+
+  it('finalizes the approval on the claim-loser confirmed response', async () => {
+    // Another recovery claimed and confirmed the deposit but its approval
+    // finalization failed: the claim loser must finish it, not report
+    // success over a still-approved approval.
+    vi.mocked(getPendingActionByHash)
+      .mockResolvedValueOnce(pendingRow({ status: 'built' }) as never)
+      .mockResolvedValueOnce(pendingRow({ status: 'confirmed' }) as never);
+    vi.mocked(confirmTransaction).mockResolvedValue('success' as never);
+    vi.mocked(claimForSubmission).mockResolvedValue(false as never);
+    vi.mocked(getApprovalByPendingAction).mockResolvedValue(approvalRow() as never);
+    vi.mocked(finalizeUsedApproval).mockResolvedValue({
+      approval: approvalRow({ status: 'used', tx_hash: TX_HASH }),
+      transitioned: true,
+    } as never);
+
+    const { res, error } = await call();
+
+    expect(error).toBeUndefined();
+    expect(res.statusCode).toBe(200);
+    expect(finalizeUsedApproval).toHaveBeenCalledWith('approval-1', TX_HASH);
+    expect(postAgentEvent).toHaveBeenCalledTimes(1);
+    expect(applySubmittedAction).not.toHaveBeenCalled();
+  });
+
+  it('409s on the claim-loser path when finalization fails', async () => {
+    vi.mocked(getPendingActionByHash)
+      .mockResolvedValueOnce(pendingRow({ status: 'built' }) as never)
+      .mockResolvedValueOnce(pendingRow({ status: 'confirmed' }) as never);
+    vi.mocked(confirmTransaction).mockResolvedValue('success' as never);
+    vi.mocked(claimForSubmission).mockResolvedValue(false as never);
+    vi.mocked(getApprovalByPendingAction).mockResolvedValue(approvalRow() as never);
+    vi.mocked(finalizeUsedApproval).mockResolvedValue(null);
+
+    const { error } = await call();
+
+    expect(error).toMatchObject({ status: 409, code: 'APPROVAL_NOT_FINALIZED' });
+    expect(postAgentEvent).not.toHaveBeenCalled();
+  });
+
+  it('keeps the immediate claim-loser response while the winner is in flight', async () => {
+    vi.mocked(getPendingActionByHash)
+      .mockResolvedValueOnce(pendingRow({ status: 'built' }) as never)
+      .mockResolvedValueOnce(pendingRow({ status: 'submitted' }) as never);
+    vi.mocked(confirmTransaction).mockResolvedValue('success' as never);
+    vi.mocked(claimForSubmission).mockResolvedValue(false as never);
+
+    const { res, error } = await call();
+
+    expect(error).toBeUndefined();
+    expect(res.statusCode).toBe(200);
+    expect(getApprovalByPendingAction).not.toHaveBeenCalled();
+  });
+
+  it('keeps the immediate claim-loser response for non-agent actions', async () => {
+    vi.mocked(getPendingActionByHash)
+      .mockResolvedValueOnce(pendingRow({ action: 'fund', status: 'built' }) as never)
+      .mockResolvedValueOnce(pendingRow({ action: 'fund', status: 'confirmed' }) as never);
+    vi.mocked(confirmTransaction).mockResolvedValue('success' as never);
+    vi.mocked(claimForSubmission).mockResolvedValue(false as never);
 
     const { res, error } = await call();
 
