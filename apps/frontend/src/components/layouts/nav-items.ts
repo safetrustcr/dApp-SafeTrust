@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Bell,
+  Bot,
   Building2,
   Heart,
   Home,
@@ -96,6 +97,12 @@ export const ALL_NAV_ITEMS: NavItem[] = [
     label: "New Apartment",
     icon: PlusSquare,
     roles: HOST_ROLES,
+  },
+  {
+    href: "/dashboard/agent",
+    label: "Assistant",
+    icon: Bot,
+    matches: ["/dashboard/agent/"],
   },
   { href: "/dashboard/profile", label: "Profile", icon: User },
 ];
