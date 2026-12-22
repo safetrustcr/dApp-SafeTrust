@@ -67,7 +67,7 @@ fulfilment, or returned on dispute.
 
 | Path | What it is |
 |---|---|
-| \`apps/frontend\` | Next.js 14 app — wallet UI, Freighter signing, its own /api routes |
+| \`apps/frontend\` | Next.js app: wallet UI and signing; reads through Hasura; sends every escrow write to \`apps/api\` |
 | \`apps/api\` | Express escrow/auth API (port 3002) — holds the TrustlessWork API key |
 | \`infra/backend\` | Hasura metadata + migrations, multi-tenant (safetrust, hotel_industry); event triggers and actions route webhooks to apps/api |
 | \`packages/graphql\`, \`packages/types\` | Generated GraphQL types and shared TS types |
@@ -86,7 +86,7 @@ configured \`SAFETRUST_API_URL\`, signed in with Firebase.
    (\`GET /api/escrow/hotel-reservations/:id\` shows them to the guest).
 2. Build — \`POST /api/escrow/deploy\` (\`apartmentId\` or \`reservationId\` +
    the guest's registered wallet), then \`/fund\`, \`/milestone-status\`,
-   \`/approve-milestone\`, \`/release-funds\`, \`/resolve-dispute\`. Each checks that
+   \`/approve-milestone\`, \`/release-funds\`, \`/dispute\`, \`/resolve-dispute\`. Each checks that
    the caller's registered wallet holds the signing role
    (\`services/escrow-authz.ts\`) and records the unsigned XDR in
    \`escrow_pending_actions\` under its transaction hash (status \`built\`).
@@ -105,7 +105,7 @@ configured \`SAFETRUST_API_URL\`, signed in with Firebase.
   \`contract_id\`, \`engagement_id\` (unique), \`apartment_id\`, \`property_id\`,
   \`sender_address\` (guest), \`receiver_address\` (host), \`amount\`, \`status\`,
   \`tenant_id\` (\`safetrust\` or \`hotel_industry\`). Statuses move along
-  \`escrow_status_transitions\`: pending_signature → created → funded →
+  \`escrow_status_transitions\`: deploying → pending_signature → created → funded →
   milestone_approved → completed, with disputed/resolved/cancelled branches.
 - \`public.escrow_pending_actions\` — every built transaction: action, \`tx_hash\`,
   signer, status (built, submitted, confirmed, failed, expired), \`expires_at\`.
@@ -118,9 +118,10 @@ configured \`SAFETRUST_API_URL\`, signed in with Firebase.
 - \`public.escrow_milestones\`, \`public.trustless_work_webhook_events\` — milestone and
   webhook history.
 
-Hotel data lives in the \`hotel_industry\` source of the same Hasura
-(\`reservations\`, \`rooms\`, \`hotels\`, \`users_wallets\`); hotel escrows still land in
-\`public.escrows\` with \`tenant_id = 'hotel_industry'\`.
+Hotel data lives in the \`hotel_industry\` source of the same Hasura. The
+\`mcp_reader\` role can read \`reservations\`, \`rooms\`, \`hotels\`, and
+\`escrow_transactions\` there; hotel escrows still land in \`public.escrows\`
+with \`tenant_id = 'hotel_industry'\`.
 
 ${escrowRolesDoc()}`;
 }

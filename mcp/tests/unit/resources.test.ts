@@ -67,7 +67,7 @@ describe('documentation resources', () => {
     expect(uris).toContain('safetrust://docs/safetrust-mcp-readme');
   });
 
-  it('renders the architecture context from the code, not a stale copy', async () => {
+  it('renders the architecture headings and core context', async () => {
     open = await bootTestClient();
 
     const result = await open.client.readResource({ uri: 'safetrust://docs/architecture' });
