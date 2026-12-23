@@ -174,7 +174,7 @@ sequenceDiagram
     API->>F: setCustomUserClaims(uid, hasura claims)
     B->>F: getIdToken(true)
     F-->>B: signed ID token with claims
-    B->>H: query + Authorization: Bearer *** + x-hasura-role: hotel_manager
+    B->>H: query + Authorization: Bearer <token> + x-hasura-role: hotel_manager
     H->>H: verify signature, check x-hasura-role ∈ allowed-roles
     H->>H: apply the role's row filter with X-Hasura-User-Id
     H-->>B: only rows that role may see
