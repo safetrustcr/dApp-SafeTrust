@@ -292,6 +292,41 @@ curl -s -H "x-api-key: $TRUSTLESS_WORK_API_KEY" \
 - Contract: `https://stellar.expert/explorer/testnet/contract/<C…>`
 - Account balances: `https://stellar.expert/explorer/testnet/account/<G…>`
 
+## Agent booking scenario
+
+The agent booking scenario (issue #657) runs an autonomous agent from
+`safetrustcr/backend-SafeTrust` (`x402/agent`) against `apps/api`, then has
+the guest approve the deposit on `apps/frontend`.
+
+### Provisioning
+
+`pnpm testnet:provision` (and `--generate` on first run) now also creates an
+agent wallet (`E2E_AGENT_SECRET`), funds it with testnet XLM, adds the USDC
+trustline, and links it to the guest user. The agent spends 0.12 USDC during
+the run, so keep the agent wallet funded with testnet USDC from
+[faucet.circle.com](https://faucet.circle.com/).
+
+### Running locally
+
+1. Provision: `pnpm testnet:provision --generate` (first run) then
+   `pnpm testnet:provision`.
+2. Start the stack: `pnpm dev` (api on :3002, web on :3001).
+3. Clone `safetrustcr/backend-SafeTrust` next to this repo (or set
+   `AGENT_BACKEND_DIR`).
+4. Run the spec:
+
+   ```bash
+   pnpm --filter @safetrust/web test:e2e -- agent-booking
+   ```
+
+   Set `AGENT_COMMAND` to override how the agent is started, and
+   `AGENT_BACKEND_DIR` to point at the backend checkout.
+
+### CI
+
+`.github/workflows/agent-e2e.yml` runs the scenario on `workflow_dispatch`
+only, with secrets for the testnet keys. It checks out both repos.
+
 ## 9. Automated run
 
 ```bash

@@ -1,0 +1,112 @@
+name: E2E agent booking (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to run E2E against
+        required: false
+        default: main
+      backend_branch:
+        description: Branch of safetrustcr/backend-SafeTrust to use for the agent
+        required: false
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-e2e-testnet
+  cancel-in-progress: false
+
+jobs:
+  agent-e2e:
+    name: Playwright agent booking
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    env:
+      HASURA_GRAPHQL_URL: ${{ secrets.E2E_HASURA_GRAPHQL_URL }}
+      HASURA_ADMIN_SECRET: ${{ secrets.E2E_HASURA_ADMIN_SECRET }}
+      TRUSTLESS_WORK_API_URL: https://dev.api.trustlesswork.com
+      TRUSTLESS_WORK_API_KEY: ${{ secrets.TRUSTLESS_WORK_API_KEY }}
+      PLATFORM_STELLAR_ADDRESS: ${{ secrets.E2E_PLATFORM_STELLAR_ADDRESS }}
+      USDC_TRUSTLINE_ADDRESS: GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+      STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
+      STELLAR_HORIZON_URL: https://horizon-testnet.stellar.org
+      RECONCILIATION_SECRET: ${{ secrets.E2E_RECONCILIATION_SECRET }}
+      API_URL: "http://localhost:3002"
+      AGENT_BACKEND_DIR: ${{ github.workspace }}/backend-SafeTrust
+
+    steps:
+      - name: Checkout dApp
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.branch || github.ref }}
+
+      - name: Checkout backend-SafeTrust (agent)
+        uses: actions/checkout@v5
+        with:
+          repository: safetrustcr/backend-SafeTrust
+          ref: ${{ github.event.inputs.backend_branch || 'main' }}
+          path: backend-SafeTrust
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11.5.1
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies (dApp)
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Install dependencies (backend agent)
+        working-directory: backend-SafeTrust
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Install Playwright browsers
+        working-directory: apps/frontend
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Start API server
+        run: pnpm --filter @safetrust/api dev &
+        env:
+          PORT: "3002"
+          FIREBASE_PROJECT_ID: ${{ secrets.E2E_FIREBASE_PROJECT_ID }}
+          FIREBASE_CLIENT_EMAIL: ${{ secrets.E2E_FIREBASE_CLIENT_EMAIL }}
+          FIREBASE_PRIVATE_KEY: ${{ secrets.E2E_FIREBASE_PRIVATE_KEY }}
+
+      - name: Wait for the API
+        run: timeout 90 bash -c 'until curl -sf http://localhost:3002/health; do sleep 2; done'
+
+      - name: Run agent booking spec
+        working-directory: apps/frontend
+        run: pnpm test:e2e -- agent-booking
+        env:
+          E2E_GUEST_SECRET: ${{ secrets.E2E_GUEST_SECRET }}
+          E2E_HOST_SECRET: ${{ secrets.E2E_HOST_SECRET }}
+          E2E_PLATFORM_SECRET: ${{ secrets.E2E_PLATFORM_SECRET }}
+          E2E_AGENT_SECRET: ${{ secrets.E2E_AGENT_SECRET }}
+          E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+          NEXT_PUBLIC_FIREBASE_API_KEY: ${{ secrets.E2E_FIREBASE_WEB_API_KEY }}
+          NEXT_PUBLIC_E2E_WALLET: "true"
+
+      - name: Upload Playwright HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-agent-${{ github.run_id }}
+          path: apps/frontend/playwright-report/
+          retention-days: 14
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-trace-agent-${{ github.run_id }}
+          path: apps/frontend/test-results/
+          retention-days: 7
