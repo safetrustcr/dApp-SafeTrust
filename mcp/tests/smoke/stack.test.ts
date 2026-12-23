@@ -48,6 +48,15 @@ describe.skipIf(!ENABLED)('Testnet smoke (read-only, no transactions)', () => {
     expect(text).toMatch(/apartment\(s\) found\.|No apartments matched those filters\./);
   });
 
+  it('resolves get-booking-context for a seeded hotel reservation', async () => {
+    const reservationId = process.env.MCP_SMOKE_RESERVATION_ID ?? 'e0000000-0000-0000-0000-000000000001';
+    const { result, text } = await call('get-booking-context', { reservationId });
+
+    expect(result.isError).toBeFalsy();
+    expect(text).toMatch(/"hostWallet":\s*"G[A-Z2-7]{3}…[A-Z2-7]{4}"/);
+    expect(text).toMatch(/"guestWallet":\s*"G[A-Z2-7]{3}…[A-Z2-7]{4}"/);
+  });
+
   it('resolves get-escrow-status without writing anything', async () => {
     const { result, text } = await call('get-escrow-status', {
       engagementId: `smoke:${Date.now()}`,
