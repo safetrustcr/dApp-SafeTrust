@@ -1,11 +1,11 @@
 # Multi-Tenant Design
 
 SafeTrust uses Hasura's multi-source feature to serve two tenants from a
-single PostgreSQL database. `safetrust` and `hotel_industry` are both
-**separate Hasura sources** and PostgreSQL schema names — the source name and
-the schema it owns are the same string for each tenant. Both sources connect
-to the same physical database via `PG_DATABASE_URL`; they are kept apart by
-schema, not by database.
+single PostgreSQL database. `safetrust` and `hotel_industry` are **separate
+Hasura sources**. Both connect to the same physical database via
+`PG_DATABASE_URL`; they are kept apart by schema, not by database. The
+`safetrust` source maps to PostgreSQL's `public` schema, and only
+`hotel_industry` owns a schema named after itself:
 
 - `safetrust` source → tables live in PostgreSQL's `public` schema
   (`public.apartments`, `public.escrows`, `public.users`, ...).
@@ -174,7 +174,7 @@ sequenceDiagram
     API->>F: setCustomUserClaims(uid, hasura claims)
     B->>F: getIdToken(true)
     F-->>B: signed ID token with claims
-    B->>H: query + Authorization: Bearer <token> + x-hasura-role: hotel_manager
+    B->>H: query + Authorization: Bearer *** + x-hasura-role: hotel_manager
     H->>H: verify signature, check x-hasura-role ∈ allowed-roles
     H->>H: apply the role's row filter with X-Hasura-User-Id
     H-->>B: only rows that role may see
