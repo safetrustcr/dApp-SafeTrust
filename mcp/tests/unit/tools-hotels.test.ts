@@ -66,6 +66,15 @@ describe('list-hotels', () => {
     expect(jsonOf(result)).toEqual([HOTEL_ROW]);
   });
 
+  it('escapes ILIKE metacharacters so they match literally', async () => {
+    const { calls } = stubFetch(() => jsonResponse({ data: { hotels: [] } }));
+    const { client } = await boot();
+
+    await client.callTool({ name: 'list-hotels', arguments: { search: '50%_off\\' } });
+
+    expect(JSON.parse(calls[0].body ?? '{}').variables).toEqual({ search: '%50\\%\\_off\\\\%' });
+  });
+
   it('reports a filter miss without falling back to fixtures', async () => {
     stubFetch(() => jsonResponse({ data: { hotels: [] } }));
     const { client } = await boot();

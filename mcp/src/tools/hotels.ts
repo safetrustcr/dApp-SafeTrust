@@ -20,6 +20,11 @@ type Reservation = {
   room: { room_number: string; hotel: { name: string } } | null;
 };
 
+/** Escapes ILIKE metacharacters so a search matches them literally. */
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 /** Columns available to the mcp_reader role. */
 const HOTEL_FIELDS = `
   id
@@ -56,7 +61,12 @@ export function registerHotelTools(server: McpServer) {
       auditToolCall('list-hotels');
       const resultLimit = limit ?? 10;
       const where = buildWhere([
-        ['search', 'String!', '{ name: { _ilike: $search } }', search ? `%${search}%` : undefined],
+        [
+          'search',
+          'String!',
+          '{ name: { _ilike: $search } }',
+          search ? `%${escapeLikePattern(search)}%` : undefined,
+        ],
       ]);
 
       const query = `
