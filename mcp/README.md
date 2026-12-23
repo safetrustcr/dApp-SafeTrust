@@ -189,6 +189,11 @@ The full list, with what each variable grants, is in
 - `tests/smoke/` is skipped unless `MCP_TESTNET_SMOKE=true` and only calls read-only
   tools — it asserts that no transaction is ever built.
 
+New `*.test.ts` files must go in `tests/unit/`, `tests/contract/`, or `tests/smoke/`
+(the only test files allowed directly in `tests/` are the two named `node:test`
+suites, `tests/escrow-tools.test.ts` and `tests/trust-boundary.test.ts`).
+`tests/unit/test-layout.test.ts` enforces this so no test file is silently skipped.
+
 ## Prerequisites
 
 - Hasura + PostgreSQL (`cd infra/backend && bin/start safetrust hotel_industry`)
