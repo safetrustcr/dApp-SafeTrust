@@ -9,7 +9,6 @@
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
     "type-check": "tsc --noEmit",
-    "lint": "echo \"no lint configured\"",
     "test": "vitest run tests/unit",
     "test:watch": "vitest tests/unit",
     "test:contract": "vitest run tests/contract",

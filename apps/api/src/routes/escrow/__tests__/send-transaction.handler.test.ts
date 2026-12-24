@@ -236,4 +236,15 @@ describe('POST /api/escrow/send-transaction', () => {
     expect((error as { problemDetails?: { txHash?: string } }).problemDetails?.txHash).toBe(txHash);
     expect(releaseClaim).toHaveBeenCalledWith('pa-1');
   });
+
+  it('rejects agent_deposit before any Trustless Work call', async () => {
+    const { signedXdr, txHash } = signedFixture();
+    vi.mocked(getPendingActionByHash).mockResolvedValue(
+      pendingRow({ tx_hash: txHash, action: 'agent_deposit' }) as never,
+    );
+    const { error } = await call({ signedXdr });
+    expect(error).toMatchObject({ status: 409, code: 'AGENT_DEPOSIT_REQUIRES_CONFIRM' });
+    expect(trustlessWorkRequest).not.toHaveBeenCalled();
+    expect(applySubmittedAction).not.toHaveBeenCalled();
+  });
 });

@@ -1,4 +1,16 @@
-export { ApprovalCard, formatStayDate, nightsBetween } from "./components/ApprovalCard";
+export {
+  ApprovalCard,
+  DemoApprovalCard,
+  GuestSignedApprovalCard,
+  formatStayDate,
+  nightsBetween,
+} from "./components/ApprovalCard";
+export type {
+  ApprovalCardProps,
+  DemoApprovalCardProps,
+  GuestSignedApprovalCardProps,
+} from "./components/ApprovalCard";
+export { GuestSignedApprovalView } from "./components/GuestSignedApprovalView";
 export { ApprovalStatusView } from "./components/ApprovalStatusView";
 export { AgentActivityView, APPROVALS_PATH } from "./components/AgentActivityView";
 export { AgentWalletCard } from "./components/AgentWalletCard";
