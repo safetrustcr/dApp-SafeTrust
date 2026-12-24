@@ -10,6 +10,7 @@ vi.mock('../push-notifications.js', () => ({ notifyUser: vi.fn() }));
 import { hasuraRequest } from '../hasura.js';
 import { getHotelReservation } from '../hotel-reservation-escrow.js';
 import { notifyUser } from '../push-notifications.js';
+import type { LifecycleEventType } from '../conversation-events.js';
 import {
   buildEventKey,
   buildLifecycleEvent,
@@ -18,6 +19,7 @@ import {
   notifyEscrowLifecycleParticipants,
   notifyManualMessageRecipient,
   postAgentEvent,
+  resolveLifecycleEventType,
 } from '../conversation-events.js';
 
 const requestMock = vi.mocked(hasuraRequest);
@@ -46,6 +48,98 @@ describe('escrow lifecycle conversation events', () => {
       asset: 'USDC',
     });
     expect(event).toMatchObject({ event_type, body });
+  });
+
+  it('resolves lifecycle precedence, transition, and unsupported signals consistently', () => {
+    const cases: {
+      action: string;
+      toStatus: string;
+      fromStatus?: string;
+      expected: LifecycleEventType | null;
+    }[] = [
+      {
+        action: 'mark_milestone_completed',
+        toStatus: 'completed',
+        expected: 'milestone_completed',
+      },
+      { action: 'initialize', toStatus: 'funded', expected: 'escrow_created' },
+      { action: 'reconciler_fund', toStatus: 'funded', expected: 'escrow_funded' },
+      { action: 'approve_milestone', toStatus: 'milestone_approved', expected: 'milestone_approved' },
+      { action: 'unknown', toStatus: 'completed', fromStatus: 'milestone_approved', expected: 'funds_released' },
+      { action: 'dispute', toStatus: 'disputed', expected: 'dispute_opened' },
+      { action: 'resolve_dispute', toStatus: 'resolved', expected: 'dispute_resolved' },
+      { action: 'unknown', toStatus: 'completed', fromStatus: 'resolved', expected: null },
+      { action: 'unknown', toStatus: 'completed', expected: null },
+      { action: 'unknown', toStatus: 'unknown', expected: null },
+    ];
+    const eventTypes = new Set<LifecycleEventType>();
+
+    for (const { expected, ...signal } of cases) {
+      const eventType = resolveLifecycleEventType(signal);
+      expect(eventType).toBe(expected);
+      expect(
+        buildLifecycleEvent({ contractId: 'C123', ...signal })?.event_type ?? null,
+      ).toBe(expected);
+      if (eventType) eventTypes.add(eventType);
+    }
+
+    expect(eventTypes).toEqual(
+      new Set<LifecycleEventType>([
+        'escrow_created',
+        'escrow_funded',
+        'milestone_completed',
+        'milestone_approved',
+        'funds_released',
+        'dispute_opened',
+        'dispute_resolved',
+      ]),
+    );
+  });
+
+  it('omits blank reasons and trims explorer transaction hashes', () => {
+    expect(
+      buildLifecycleEvent({
+        contractId: 'C123',
+        action: 'dispute',
+        toStatus: 'disputed',
+        reason: '  ',
+      })?.body,
+    ).toBe('A dispute was opened. The platform will review it.');
+
+    expect(
+      buildLifecycleEvent({
+        contractId: 'C123',
+        action: 'fund',
+        toStatus: 'funded',
+        txHash: '   ',
+      })?.body,
+    ).toBe('Deposit of the confirmed amount USDC is locked in escrow on Stellar Testnet.');
+
+    expect(
+      buildLifecycleEvent({
+        contractId: 'C123',
+        action: 'fund',
+        toStatus: 'funded',
+        txHash: '  abc123  ',
+      })?.body,
+    ).toBe(
+      'Deposit of the confirmed amount USDC is locked in escrow on Stellar Testnet.\nhttps://stellar.expert/explorer/testnet/tx/abc123',
+    );
+  });
+
+  it.each([
+    ['initialize', 'created', 'Escrow created for the apartment. Waiting for the payment.'],
+    ['approve_milestone', 'milestone_approved', 'The guest approved the stay. The payment can now be released.'],
+    ['release_funds', 'completed', 'The payment was released to the host.'],
+  ])('uses hotel payment and stay wording for %s', (action, toStatus, body) => {
+    expect(
+      buildLifecycleEvent({
+        contractId: 'C123',
+        action,
+        toStatus,
+        hotel: true,
+      })?.body,
+    ).toBe(body);
   });
 
   it('puts the reason a party gave into the dispute message', () => {
