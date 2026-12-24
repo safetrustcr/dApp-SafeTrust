@@ -25,8 +25,9 @@ export interface AuthenticatedRequest extends Request {
 
 /**
  * Verifies the Firebase Bearer token and sets req.user = { uid, email, email_verified, role: 'guest' }.
- * `role` is NOT loaded from the database here. Never authorize on it directly: use requireAdmin,
- * isPlatformAdmin or escrow-authz, which read roles from the database.
+ * `role` is NOT loaded from the database here and must never be used for authorization.
+ * Use requireAdmin or isPlatformAdmin for application-role checks. Escrow authorization
+ * separately validates Stellar wallet relationships and does not replace application-role checks.
  */
 const isFirebaseConfigError = (error: unknown): boolean => {
   if (!error || typeof error !== 'object') return false;
@@ -63,7 +64,7 @@ export const authenticateFirebase: RequestHandler = async (
       uid: decoded.uid,
       email: decoded.email,
       email_verified: decoded.email_verified,
-      role: 'guest', // resolved from DB by downstream middleware/handlers
+      role: 'guest', // placeholder; only requireAdmin upgrades it, after a DB check
       actor: decoded.actor === 'agent' ? 'agent' : 'user',
       agent_wallet: typeof decoded.agent_wallet === 'string' ? decoded.agent_wallet : undefined,
     };

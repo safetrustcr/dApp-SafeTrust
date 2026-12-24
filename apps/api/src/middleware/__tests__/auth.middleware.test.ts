@@ -51,6 +51,25 @@ describe('authenticateFirebase', () => {
     });
   });
 
+  it('attaches the user with a guest role when the token has no role claim', async () => {
+    mockVerifyIdToken.mockResolvedValueOnce({ uid: 'uid-1', email: 'a@b.c' });
+
+    const req = mockReq('Bearer valid-token');
+    const res = mockRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await authenticateFirebase(req, res, next);
+
+    expect(next).toHaveBeenCalledOnce();
+    expect((req as AuthenticatedRequest).user).toEqual({
+      uid: 'uid-1',
+      email: 'a@b.c',
+      role: 'guest',
+      actor: 'user',
+      agent_wallet: undefined,
+    });
+  });
+
   it('401s when the Authorization header is missing', async () => {
     const res = mockRes();
     const next = vi.fn() as unknown as NextFunction;
