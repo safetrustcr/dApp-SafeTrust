@@ -225,6 +225,9 @@ marked ✅)_
 | `diagnose-escrow` | ✅ safe | yes | Hasura (`mcp_reader`), Testnet Horizon | — | Plain-language state and next step; unsigned XDRs withheld |
 | `get-apartment` | ✅ safe | yes | Hasura (`mcp_reader`) `apartments`, owner name and wallet | — | |
 | `list-apartments` | ✅ safe | yes | Hasura (`mcp_reader`) `apartments` | — | |
+| `get-reservation` | ✅ safe | yes | Hasura (`mcp_reader`) `reservations`, `rooms`, `hotels`, `escrows` | — | Guest wallet shortened; no guest identity returned |
+| `list-hotels` | ✅ safe | yes | Hasura (`mcp_reader`) `hotels` | — | |
+| `list-reservations` | ✅ safe | yes | Hasura (`mcp_reader`) `reservations`, `rooms`, `hotels` | — | Newest check-in first; no guest identity returned |
 | `query-escrows` | ✅ safe | yes | Hasura (`mcp_reader`) `escrows` | — | Filtered, max 50 rows |
 | `query-trustless-work-escrows` | ✅ safe | yes | Hasura (`mcp_reader`) `trustless_work_escrows` | — | Filtered, max 50 rows |
 | `query-user-wallets` | ✅ safe | yes | Hasura (`mcp_reader`) `user_wallets`, `users` | — | Returns user e-mail addresses: privileged |
