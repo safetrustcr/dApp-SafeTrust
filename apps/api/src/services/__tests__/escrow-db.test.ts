@@ -23,6 +23,7 @@ import {
   dbApproveMilestone,
   dbReleaseFunds,
   dbDisputeEscrow,
+  dbResolveDispute,
   assertEscrowActionAllowed,
 } from '../escrow-db.js';
 import {
@@ -196,6 +197,46 @@ describe('dbApproveMilestone', () => {
     );
     expect(JSON.stringify(requestMock.mock.calls)).not.toContain('ApproveMilestone');
   });
+
+  it('throws when the milestone is not found', async () => {
+    requestMock.mockImplementation(async (query: string) => {
+      if (query.includes('GetEscrowId')) return ESCROW_ID_OK;
+      if (query.includes('GetMilestoneStatus')) return { escrowMilestones: [] };
+      throw new Error(`unexpected query: ${query.slice(0, 60)}`);
+    });
+
+    await expect(dbApproveMilestone('CA1', 'missing', 'GOWNER')).rejects.toThrow(
+      'Milestone not found',
+    );
+  });
+
+  it('throws when the escrow is not found', async () => {
+    requestMock.mockResolvedValueOnce({ trustlessWorkEscrows: [] });
+
+    await expect(dbApproveMilestone('CA1', 'check_in', 'GOWNER')).rejects.toThrow(
+      'Escrow not found',
+    );
+  });
+
+  it('fails when the escrow flip matches no rows', async () => {
+    requestMock.mockImplementation(async (query: string) => {
+      if (query.includes('GetEscrowId')) return ESCROW_ID_OK;
+      if (query.includes('GetMilestoneStatus')) return { escrowMilestones: [{ status: 'completed' }] };
+      if (query.includes('mutation ApproveMilestone')) {
+        return {
+          update_escrowMilestones: { affected_rows: 1, returning: [{ id: 'm-1' }] },
+          update_trustlessWorkEscrows: { affected_rows: 0, returning: [] },
+          update_escrows: { affected_rows: 0, returning: [] },
+          ...logRow(),
+        };
+      }
+      throw new Error(`unexpected query: ${query.slice(0, 60)}`);
+    });
+
+    await expect(dbApproveMilestone('CA1', 'check_in', 'GOWNER')).rejects.toBeInstanceOf(
+      ConcurrentTransitionError,
+    );
+  });
 });
 
 describe('dbReleaseFunds', () => {
@@ -240,6 +281,12 @@ describe('dbReleaseFunds', () => {
     expect(query).toContain('_set: { status: "completed", balance: 0 }');
     expect(query).toContain('status: { _eq: "approved" }');
     expect(vars.log).toMatchObject({ action: 'release_funds', from_status: 'milestone_approved' });
+  });
+
+  it('throws when the escrow is not found', async () => {
+    requestMock.mockResolvedValueOnce({ trustlessWorkEscrows: [] });
+
+    await expect(dbReleaseFunds('CA1', 'GRELEASER')).rejects.toThrow('Escrow not found');
   });
 
   it('lets exactly one of two concurrent releases win', async () => {
@@ -310,6 +357,40 @@ describe('dbDisputeEscrow', () => {
   });
 });
 
+describe('dbResolveDispute', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('only resolves from disputed and clears the balance', async () => {
+    requestMock.mockResolvedValue({
+      update_trustlessWorkEscrows: { affected_rows: 1, returning: [{ id: 'tw-1' }] },
+      update_escrows: { affected_rows: 1, returning: [{ id: 'e-1' }] },
+      ...logRow(),
+    });
+
+    await dbResolveDispute('CA1', 'eng-1');
+
+    const [query, vars] = requestMock.mock.calls[0] as [string, Record<string, unknown>];
+    expect(query).toContain('mutation ResolveDispute');
+    expect(query).toContain('status: { _eq: "disputed" }');
+    expect(query).toContain('_set: { status: "resolved", balance: 0 }');
+    expect(vars.log).toMatchObject({
+      action: 'resolve_dispute',
+      from_status: 'disputed',
+      to_status: 'resolved',
+    });
+  });
+
+  it('throws ConcurrentTransitionError when nothing matched', async () => {
+    requestMock.mockResolvedValue({
+      update_trustlessWorkEscrows: { affected_rows: 0, returning: [] },
+      update_escrows: { affected_rows: 0, returning: [] },
+      ...logRow(),
+    });
+
+    await expect(dbResolveDispute('CA1')).rejects.toBeInstanceOf(ConcurrentTransitionError);
+  });
+});
+
 describe('assertEscrowActionAllowed', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -342,6 +423,87 @@ describe('assertEscrowActionAllowed', () => {
   });
 });
 
+
+describe('dbInitializeEscrow', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const params = {
+    contractId: 'CA1',
+    engagementId: 'eng-1',
+    senderAddress: 'GABC',
+    receiverAddress: 'GDEF',
+    releaser: 'GHIJ',
+    amount: 1000,
+  };
+
+  function initMock(existing: { id: string }[]) {
+    return async (query: string) => {
+      if (query.includes('MarkEscrowInitialized')) return { update_escrows: { affected_rows: 1 } };
+      if (query.includes('GetEscrowByContractId')) return { trustlessWorkEscrows: existing };
+      if (query.includes('mutation InitializeEscrow')) {
+        return { insert_trustlessWorkEscrows_one: { id: 'tw-new' } };
+      }
+      if (query.includes('mutation InitializeMilestone')) {
+        return { insert_escrowMilestones_one: { id: 'm-1' } };
+      }
+      throw new Error(`unexpected query: ${query.slice(0, 60)}`);
+    };
+  }
+
+  it('creates a new escrow and milestone when contractId is new', async () => {
+    requestMock.mockImplementation(initMock([]));
+
+    await dbInitializeEscrow(params);
+
+    const init = requestMock.mock.calls.find(([query]) =>
+      query.includes('mutation InitializeEscrow'),
+    );
+    expect(init?.[1].object).toMatchObject({
+      contractId: 'CA1',
+      status: 'created',
+      marker: 'GDEF',
+      approver: 'GABC',
+      releaser: 'GHIJ',
+      amount: 1000,
+      balance: 0,
+      tenantId: 'safetrust',
+    });
+    const milestone = requestMock.mock.calls.find(([query]) =>
+      query.includes('mutation InitializeMilestone'),
+    );
+    expect(milestone?.[1].object).toMatchObject({
+      escrowId: 'tw-new',
+      milestoneId: 'check_in',
+      status: 'pending',
+    });
+  });
+
+  it('reuses the existing escrow row and still ensures the milestone', async () => {
+    requestMock.mockImplementation(initMock([{ id: 'tw-existing' }]));
+
+    await dbInitializeEscrow(params);
+
+    expect(JSON.stringify(requestMock.mock.calls)).not.toContain('mutation InitializeEscrow');
+    const milestone = requestMock.mock.calls.find(([query]) =>
+      query.includes('mutation InitializeMilestone'),
+    );
+    expect(milestone?.[1].object).toMatchObject({
+      escrowId: 'tw-existing',
+      milestoneId: 'check_in',
+      status: 'pending',
+    });
+  });
+
+  it('throws ConcurrentTransitionError when the escrows row is in a later state', async () => {
+    requestMock.mockImplementation(async (query: string) => {
+      if (query.includes('MarkEscrowInitialized')) return { update_escrows: { affected_rows: 0 } };
+      if (query.includes('query InitializedEscrow')) return { escrows: [{ status: 'funded' }] };
+      throw new Error(`unexpected query: ${query.slice(0, 60)}`);
+    });
+
+    await expect(dbInitializeEscrow(params)).rejects.toBeInstanceOf(ConcurrentTransitionError);
+  });
+});
 
 describe('hotel initialization', () => {
   it('sets booking metadata and tenant and does not create an apartment conversation', async () => {
