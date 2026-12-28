@@ -14,6 +14,8 @@ import { hasuraRequest } from './hasura.js';
 export type EscrowAction =
   | 'initialize'
   | 'fund'
+  /** Guest-signed agent deposit (#655): same fund, signed by the guest only. */
+  | 'agent_deposit'
   | 'mark_milestone_completed'
   | 'approve_milestone'
   | 'release_funds'
@@ -25,6 +27,7 @@ export type EscrowRole = 'approver' | 'serviceProvider' | 'releaseSigner' | 'dis
 export const ACTION_ROLE: Readonly<Record<EscrowAction, EscrowRole | readonly EscrowRole[]>> = {
   initialize: 'approver',
   fund: 'approver',
+  agent_deposit: 'approver',
   mark_milestone_completed: 'serviceProvider',
   approve_milestone: 'approver',
   release_funds: 'releaseSigner',

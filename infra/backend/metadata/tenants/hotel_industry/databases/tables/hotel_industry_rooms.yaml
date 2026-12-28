@@ -102,6 +102,7 @@ select_permissions:
       columns:
         - room_id
         - hotel_id
+        - room_number
         - room_type_id
         - price_night
         - capacity

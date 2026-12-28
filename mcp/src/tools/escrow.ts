@@ -218,7 +218,13 @@ export function registerEscrowTools(server: McpServer) {
       switch (step) {
         case 'start': {
           if (Boolean(apartmentId) === Boolean(reservationId) || !senderAddress) {
-            return errorResult('For step=start, provide exactly one of apartmentId or reservationId, and senderAddress.');
+            const pointer =
+              apartmentId || reservationId
+                ? ''
+                : ' Find one with list-apartments, or list-hotels then list-reservations.';
+            return errorResult(
+              `For step=start, provide exactly one of apartmentId or reservationId, and senderAddress.${pointer}`,
+            );
           }
           const booking = apartmentId ? { apartmentId } : { reservationId };
           return textResult(

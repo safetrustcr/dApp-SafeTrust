@@ -196,7 +196,7 @@ export type HotelReservationRow = {
     hotel: {
       id: string;
       name: string;
-      owner: { firebase_uid: string | null; wallets: Array<{ wallet_address: string }> };
+      owner: { wallets: Array<{ wallet_address: string }> };
     };
   } | null;
 };
@@ -212,7 +212,6 @@ export async function getHotelReservation(reservationId: string): Promise<HotelR
            hotel {
              id name
              owner {
-               firebase_uid
                wallets(where: { is_primary: { _eq: true }, chain_type: { _eq: "STELLAR" } }, order_by: [{ updated_at: desc }, { id: asc }], limit: 1) { wallet_address }
              }
            }

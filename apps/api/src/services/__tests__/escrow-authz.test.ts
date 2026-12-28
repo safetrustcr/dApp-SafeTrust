@@ -34,6 +34,7 @@ const roles = rolesFor(escrow, PLATFORM);
 const TABLE: Array<[EscrowAction, string | string[], string[]]> = [
   ['initialize', GUEST, [HOST, PLATFORM, STRANGER]],
   ['fund', GUEST, [HOST, PLATFORM, STRANGER]],
+  ['agent_deposit', GUEST, [HOST, PLATFORM, STRANGER]],
   ['mark_milestone_completed', HOST, [GUEST, PLATFORM, STRANGER]],
   ['approve_milestone', GUEST, [HOST, PLATFORM, STRANGER]],
   ['release_funds', GUEST, [HOST, PLATFORM, STRANGER]],

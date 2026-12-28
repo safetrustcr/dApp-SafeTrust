@@ -218,13 +218,16 @@ marked ✅)_
 | `check-stack-health` | ✅ safe | yes | `apps/api` `/health`, Hasura `/healthz` | — | Liveness only; no data returned. Never calls Trustless Work |
 | `explain-escrow-roles` | ✅ safe | yes | — | — | Static role-mapping reference |
 | `orchestrate-escrow` | ✅ safe | yes | — | — | Stateless lifecycle guide; calls nothing |
-| `get-booking-context` | ✅ safe | yes | Hasura (`mcp_reader`) apartment terms or `reservations`, `escrows` | — | Wallets shortened (`GABC…WXYZ`); lists what `apps/api` would refuse a deploy with |
+| `get-booking-context` | ✅ safe | yes | Hasura (`mcp_reader`) apartment terms or `hotel_industry` (`reservations`, `rooms`, `users`, `users_wallets`), `escrows` | — | Wallets shortened (`GABC…WXYZ`); lists what `apps/api` would refuse a deploy with |
 | `get-escrow-status` | ✅ safe | yes | Hasura (`mcp_reader`) `escrows`, `escrow_transactions`, `trustless_work_escrows` | — | Last 10 transitions; unsigned XDRs withheld |
 | `get-pending-action` | ✅ safe | yes | Hasura (`mcp_reader`) `escrow_pending_actions` | — | Status, tx hash, signer, expiry — never the XDR |
 | `get-wallet-readiness` | ✅ safe | yes | `apps/api` `GET /api/escrow/readiness`; fallback Hasura (`mcp_reader`) + Testnet Horizon | — | Each failing check with its fix; wallets shortened |
 | `diagnose-escrow` | ✅ safe | yes | Hasura (`mcp_reader`), Testnet Horizon | — | Plain-language state and next step; unsigned XDRs withheld |
 | `get-apartment` | ✅ safe | yes | Hasura (`mcp_reader`) `apartments`, owner name and wallet | — | |
 | `list-apartments` | ✅ safe | yes | Hasura (`mcp_reader`) `apartments` | — | |
+| `get-reservation` | ✅ safe | yes | Hasura (`mcp_reader`) `reservations`, `rooms`, `hotels`, `escrows` | — | Guest wallet shortened; no guest identity returned |
+| `list-hotels` | ✅ safe | yes | Hasura (`mcp_reader`) `hotels` | — | |
+| `list-reservations` | ✅ safe | yes | Hasura (`mcp_reader`) `reservations`, `rooms`, `hotels` | — | Newest check-in first; no guest identity returned |
 | `query-escrows` | ✅ safe | yes | Hasura (`mcp_reader`) `escrows` | — | Filtered, max 50 rows |
 | `query-trustless-work-escrows` | ✅ safe | yes | Hasura (`mcp_reader`) `trustless_work_escrows` | — | Filtered, max 50 rows |
 | `query-user-wallets` | ✅ safe | yes | Hasura (`mcp_reader`) `user_wallets`, `users` | — | Returns user e-mail addresses: privileged |

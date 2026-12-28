@@ -29,6 +29,7 @@ const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.j
 const { registerEscrowTools } = await import('../src/tools/escrow.js');
 const { registerEscrowDiagnosticsTools } = await import('../src/tools/escrow-diagnostics.js');
 const { registerApartmentTools } = await import('../src/tools/apartments.js');
+const { registerHotelTools } = await import('../src/tools/hotels.js');
 const { registerHasuraTools } = await import('../src/tools/hasura.js');
 const { registerHealthTools } = await import('../src/tools/health.js');
 const { diagnose } = await import('../src/lib/diagnose.js');
@@ -173,6 +174,25 @@ function hasura(query: string, variables: Record<string, unknown>): unknown {
       return { users_wallets: [{ wallet_address: GUEST }] };
     case 'McpWalletRegistered':
       return { user_wallets: [] };
+    case 'ListHotels':
+      return { hotels: [{ id: 'h1', name: 'Hotel Aurora' }] };
+    case 'ListReservations':
+      return {
+        reservations: [
+          {
+            id: RESERVATION, reservation_status: 'CONFIRMED', check_in: '2026-12-01', check_out: '2026-12-04',
+            total_amount: '450', room: { room_number: '204', hotel: { name: 'Hotel Aurora' } },
+          },
+        ],
+      };
+    case 'GetReservation':
+      return {
+        reservations_by_pk: {
+          id: RESERVATION, wallet_address: GUEST, reservation_status: 'CONFIRMED', total_amount: '450',
+          check_in: '2026-12-01', check_out: '2026-12-04',
+          room: { room_number: '204', hotel: { name: 'Hotel Aurora' } },
+        },
+      };
     default:
       // apartments / query-* / hasura-query: echo something with an XDR in it.
       return {
@@ -251,6 +271,7 @@ async function client() {
     registerEscrowTools,
     registerEscrowDiagnosticsTools,
     registerApartmentTools,
+    registerHotelTools,
     registerHasuraTools,
     registerHealthTools,
   };
@@ -513,6 +534,9 @@ describe('output never carries an XDR, except the build tools', () => {
     'orchestrate-escrow': { step: 'start', apartmentId: APARTMENT, senderAddress: GUEST },
     'get-apartment': { apartmentId: APARTMENT },
     'list-apartments': {},
+    'list-hotels': {},
+    'list-reservations': {},
+    'get-reservation': { reservationId: RESERVATION },
     'query-escrows': {},
     'query-trustless-work-escrows': {},
     'query-user-wallets': { walletAddress: GUEST },

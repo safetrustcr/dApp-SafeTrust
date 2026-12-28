@@ -26,6 +26,7 @@ const walletEnvKeys = {
   guest: 'E2E_GUEST_SECRET',
   host: 'E2E_HOST_SECRET',
   platform: 'E2E_PLATFORM_SECRET',
+  agent: 'E2E_AGENT_SECRET',
 } as const;
 
 const cliFlags = new Set(process.argv.slice(2));
@@ -546,6 +547,24 @@ async function validateProvisioning(checkOnly: boolean): Promise<void> {
     }
   }
 
+  const agentSecret = process.env.E2E_AGENT_SECRET;
+  if (agentSecret) {
+    const agentKeypair = Keypair.fromSecret(agentSecret);
+    const agentPublic = agentKeypair.publicKey();
+    try {
+      const agentAccount = await ensureAccountReady(agentPublic, agentSecret, server);
+      if (!agentAccount.balances.some((b) => b.asset_code === testAssetCode && b.asset_issuer === usdcIssuer)) {
+        issues.push('Agent wallet missing the USDC trustline.');
+      }
+      const agentAsset = agentAccount.balances.find((b) => b.asset_code === testAssetCode && b.asset_issuer === usdcIssuer);
+      if (!agentAsset || Number(agentAsset.balance) < minAssetBalance) {
+        issues.push(`Agent wallet does not have enough ${testAssetCode} balance.`);
+      }
+    } catch (error) {
+      issues.push(`Agent account validation failed: ${(error as Error).message}`);
+    }
+  }
+
   if (checkOnly) {
     if (issues.length > 0) {
       console.error('[testnet] check failed:');
@@ -585,13 +604,17 @@ async function main(): Promise<void> {
     const platformSecret = process.env.E2E_PLATFORM_SECRET!;
     const issuer = process.env.USDC_TRUSTLINE_ADDRESS!;
 
+    const agentSecret = process.env.E2E_AGENT_SECRET!;
     await ensureAccountReady(Keypair.fromSecret(guestSecret).publicKey(), guestSecret, server);
     await ensureAccountReady(Keypair.fromSecret(hostSecret).publicKey(), hostSecret, server);
     await ensureAccountReady(Keypair.fromSecret(platformSecret).publicKey(), platformSecret, server);
+    await ensureAccountReady(Keypair.fromSecret(agentSecret).publicKey(), agentSecret, server);
     await ensureTrustline(Keypair.fromSecret(guestSecret).publicKey(), guestSecret, server, issuer);
     await ensureTrustline(Keypair.fromSecret(hostSecret).publicKey(), hostSecret, server, issuer);
     await ensureTrustline(Keypair.fromSecret(platformSecret).publicKey(), platformSecret, server, issuer);
+    await ensureTrustline(Keypair.fromSecret(agentSecret).publicKey(), agentSecret, server, issuer);
     await ensureTestAssetBalance(Keypair.fromSecret(guestSecret).publicKey(), guestSecret, server, issuer);
+    await ensureTestAssetBalance(Keypair.fromSecret(agentSecret).publicKey(), agentSecret, server, issuer);
 
     const firebaseUsers = await setupFirebaseUsers();
     await seedPersistentUsers(firebaseUsers);
@@ -599,10 +622,12 @@ async function main(): Promise<void> {
     const guestAddress = Keypair.fromSecret(guestSecret).publicKey();
     const hostAddress = Keypair.fromSecret(hostSecret).publicKey();
     const platformAddress = Keypair.fromSecret(platformSecret).publicKey();
+    const agentAddress = Keypair.fromSecret(agentSecret).publicKey();
 
     await ensureUserWallet(firebaseUsers.guest, guestAddress, 'testnet-provisioner', true);
     await ensureUserWallet(firebaseUsers.host, hostAddress, 'testnet-provisioner', true);
     await ensureUserWallet(firebaseUsers.admin, platformAddress, 'testnet-provisioner', false);
+    await ensureUserWallet(firebaseUsers.guest, agentAddress, 'agent', false);
 
     const apartmentId = await ensureApartmentForHost(firebaseUsers.host, hostAddress);
 
@@ -610,6 +635,7 @@ async function main(): Promise<void> {
       `guest: ${formatPublicKey(guestAddress)} | uid=${firebaseUsers.guest}`,
       `host: ${formatPublicKey(hostAddress)} | uid=${firebaseUsers.host}`,
       `platform: ${formatPublicKey(platformAddress)} | uid=${firebaseUsers.admin}`,
+      `agent: ${formatPublicKey(agentAddress)} (wallet linked to guest)`,
       `apartment: ${apartmentId}`,
     ];
 

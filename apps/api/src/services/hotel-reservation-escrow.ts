@@ -1,4 +1,5 @@
 import { hasuraRequest } from './hasura.js';
+import { ESCROW_TRANSITIONS, isEscrowStatus, pathTo, type EscrowStatus } from '../domain/escrow-state.js';
 import { ApiError } from '../http/api-error.js';
 import { hotelStayEnd } from './hotel-time.js';
 
@@ -191,13 +192,33 @@ export function hotelBookingView(reservation: HotelReservation, amount: number, 
   };
 }
 
-/** Projects the shared escrow status into the hotel's existing reservation dashboard. */
+/**
+ * Projects the shared escrow status into the hotel's existing reservation
+ * dashboard. The upsert only overwrites a projection that is at or before
+ * `status` in the escrow lifecycle, atomically in the same statement: a
+ * funding recovery that captured `funded` and then waited (e.g. in
+ * confirmPaidReservation) while a dispute moved the projection to
+ * `disputed` must not rewind it when it finally writes. A missing
+ * projection is still inserted, so ordinary partial-funding recovery
+ * completes the projection as before.
+ */
 export async function syncHotelEscrowTransaction(reservationId: string, contractId: string, signer: string, status: string) {
+  const overwritable = isEscrowStatus(status)
+    ? (Object.keys(ESCROW_TRANSITIONS) as EscrowStatus[]).filter(
+        (existing) => pathTo(existing, status) !== null,
+      )
+    : [];
+  // Unknown status: only an identical projection may be rewritten.
+  const from = overwritable.length > 0 ? overwritable : [status];
   await hasuraRequest(
     `mutation HotelEscrowProjection($reservationId: uuid!, $contractId: String!, $signer: String!, $status: String!) {
       insert_hotel_escrow_transactions_one(
         object: { reservation_id: $reservationId, contract_id: $contractId, signer_address: $signer, escrow_status: $status, escrow_transaction_type: "single_release" }
-        on_conflict: { constraint: escrow_transactions_contract_id_key, update_columns: [escrow_status] }
+        on_conflict: {
+          constraint: escrow_transactions_contract_id_key
+          update_columns: [escrow_status]
+          where: { escrow_status: { _in: ${JSON.stringify(from)} } }
+        }
       ) { id }
     }`, { reservationId, contractId, signer, status },
   );

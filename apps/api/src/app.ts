@@ -35,6 +35,9 @@ import { isTestnet } from './services/wallet-readiness.js';
 import bidsRouter from './routes/bids/bids.route.js';
 import agentRouter from './routes/agent/agent.route.js';
 import agentBookingsRouter from './routes/bookings/agent-bookings.route.js';
+import agentApprovalsRouter from './routes/agent/approvals.route.js';
+import agentLimitsRouter from './routes/agent/limits.route.js';
+import agentActivityRouter from './routes/agent/activity.route.js';
 
 /**
  * Builds the apps/api Express app without binding a port.
@@ -96,6 +99,14 @@ export function createApp(): express.Express {
 
   // Bid / rental offer routes
   app.use('/api/bids', bidsRouter);
+
+  // Agent routes (#652): approvals, spending limits, activity.
+  // The backend mounts these under /api/v1/agent/*; the dApp uses /api/agent/*.
+  app.use('/api/agent', agentRouter);
+  app.use('/api/agent', agentApprovalsRouter);
+  app.use('/api/agent', agentLimitsRouter);
+  app.use('/api/agent', agentActivityRouter);
+  app.use('/api/v1/bookings', agentBookingsRouter);
 
   // Hotel routes
   app.use('/api/hotels', hotelsRouter);

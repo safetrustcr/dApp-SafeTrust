@@ -45,3 +45,15 @@ select_permissions:
         user:
           firebase_uid:
             _eq: X-Hasura-User-Id
+  - role: mcp_reader
+    permission:
+      columns:
+        - id
+        - user_id
+        - wallet_address
+        - is_primary
+        - chain_type
+        - updated_at
+      filter:
+        chain_type:
+          _eq: STELLAR

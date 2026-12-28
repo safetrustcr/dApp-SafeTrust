@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../hasura.js', () => ({ hasuraRequest: vi.fn() }));
 import { hasuraRequest } from '../hasura.js';
-import { confirmPaidReservation, getHotelReservationEscrowTerms, holdRoomForSubmission, hotelBookingView, type HotelReservation } from '../hotel-reservation-escrow.js';
+import { confirmPaidReservation, getHotelReservationEscrowTerms, holdRoomForSubmission, hotelBookingView, syncHotelEscrowTransaction, type HotelReservation } from '../hotel-reservation-escrow.js';
 
 const ID = '550e8400-e29b-41d4-a716-446655440001';
 const GUEST = `G${'A'.repeat(55)}`;
@@ -82,5 +82,34 @@ describe('paying before the hold runs out', () => {
   it('does not hide other database errors', async () => {
     vi.mocked(hasuraRequest).mockRejectedValueOnce(new Error('down'));
     await expect(confirmPaidReservation(`hotel:${ID}`)).rejects.toThrow('down');
+  });
+});
+
+describe('hotel escrow projection sync', () => {
+  it('only overwrites a projection at or before the incoming status', async () => {
+    vi.mocked(hasuraRequest).mockClear();
+    vi.mocked(hasuraRequest).mockResolvedValue({} as never);
+
+    // A funding recovery writing captured `funded` must not rewind a
+    // projection a dispute already moved on, atomically in the upsert.
+    await syncHotelEscrowTransaction(ID, 'CCONTRACT', GUEST, 'funded');
+    const fundedMutation = String(vi.mocked(hasuraRequest).mock.calls[0][0]);
+    expect(fundedMutation).toContain('where: { escrow_status: { _in:');
+    expect(fundedMutation).toContain('"created"');
+    expect(fundedMutation).toContain('"funded"');
+    expect(fundedMutation).not.toContain('"disputed"');
+    expect(fundedMutation).not.toContain('"milestone_approved"');
+    expect(fundedMutation).not.toContain('"resolved"');
+    expect(fundedMutation).not.toContain('"completed"');
+
+    // The dispute write itself may overwrite funded/milestone_approved,
+    // but not a later resolved/completed projection.
+    await syncHotelEscrowTransaction(ID, 'CCONTRACT', GUEST, 'disputed');
+    const disputedMutation = String(vi.mocked(hasuraRequest).mock.calls[1][0]);
+    expect(disputedMutation).toContain('"funded"');
+    expect(disputedMutation).toContain('"milestone_approved"');
+    expect(disputedMutation).toContain('"disputed"');
+    expect(disputedMutation).not.toContain('"resolved"');
+    expect(disputedMutation).not.toContain('"completed"');
   });
 });

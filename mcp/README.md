@@ -69,6 +69,7 @@ Two booking kinds share one escrow model in `apps/api`:
 | `explain-escrow-roles` | Which wallet fills each Trustless Work role and which role signs each action | — |
 | `check-stack-health` | Are `apps/api` and Hasura up? | `apps/api`, Hasura |
 | `get-apartment`, `list-apartments` | Listings and owner wallets | Hasura |
+| `get-reservation`, `list-hotels`, `list-reservations` | Hotel listings and reservations, guest wallet shortened | Hasura |
 | `query-escrows`, `query-trustless-work-escrows`, `query-user-wallets` | Filtered table reads | Hasura |
 | `hasura-query` | Escape hatch: read-only GraphQL under the `mcp_reader` role; registered only when `SAFETRUST_MCP_ENABLE_RAW_HASURA=true` | Hasura |
 
@@ -188,6 +189,11 @@ The full list, with what each variable grants, is in
   [`src/lib/escrow-roles.ts`](src/lib/escrow-roles.ts).
 - `tests/smoke/` is skipped unless `MCP_TESTNET_SMOKE=true` and only calls read-only
   tools — it asserts that no transaction is ever built.
+
+New `*.test.ts` files must go in `tests/unit/`, `tests/contract/`, or `tests/smoke/`
+(the only test files allowed directly in `tests/` are the two named `node:test`
+suites, `tests/escrow-tools.test.ts` and `tests/trust-boundary.test.ts`).
+`tests/unit/test-layout.test.ts` enforces this so no test file is silently skipped.
 
 ## Prerequisites
 

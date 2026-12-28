@@ -24,6 +24,7 @@ export const DEPLOY_ROLES = {
 export const ACTION_SIGNER_ROLE = {
   initialize: 'approver',
   fund: 'approver',
+  agent_deposit: 'approver',
   mark_milestone_completed: 'serviceProvider',
   approve_milestone: 'approver',
   release_funds: 'releaseSigner',
@@ -34,6 +35,7 @@ export const ACTION_SIGNER_ROLE = {
 const ACTION_ROUTE: Record<keyof typeof ACTION_SIGNER_ROLE, string> = {
   initialize: 'POST /api/escrow/deploy',
   fund: 'POST /api/escrow/fund',
+  agent_deposit: 'POST /api/agent/approvals/:id/approve',
   mark_milestone_completed: 'POST /api/escrow/milestone-status',
   approve_milestone: 'POST /api/escrow/approve-milestone',
   release_funds: 'POST /api/escrow/release-funds',

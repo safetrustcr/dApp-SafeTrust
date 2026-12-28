@@ -118,6 +118,7 @@ select_permissions:
       columns:
         - id
         - reservation_id
+        - wallet_address
         - room_id
         - check_in
         - check_out

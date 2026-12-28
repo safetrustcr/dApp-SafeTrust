@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearFirebaseSession, getFirebaseIdToken } from '../src/lib/firebase-session.js';
+import { clearFirebaseSession, getFirebaseIdToken } from '../../src/lib/firebase-session.js';
 
 describe('Firebase local test-user session', () => {
   beforeEach(() => {

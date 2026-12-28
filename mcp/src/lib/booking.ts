@@ -11,7 +11,8 @@ import type { ApartmentTerms, EscrowRow, HotelReservationRow } from './escrow-da
 import { redactWallet } from './redact.js';
 
 const STELLAR = /^G[A-Z2-7]{55}$/;
-const PAYABLE_RESERVATION = ['PENDING', 'CONFIRMED'];
+/** The only reservation_statuses apps/api will build a deploy for. */
+export const PAYABLE_RESERVATION = ['PENDING', 'CONFIRMED'];
 
 export type BookingContext = {
   kind: 'apartment' | 'hotel_reservation';

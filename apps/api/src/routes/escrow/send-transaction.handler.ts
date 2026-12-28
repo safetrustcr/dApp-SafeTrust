@@ -51,6 +51,12 @@ export const sendTransactionHandler = asyncHandler(async (req: AuthedRequest, re
   if (pending.built_for_uid !== uid) {
     throw new ApiError(403, 'TRANSACTION_NOT_YOURS', 'This transaction was built for another user.');
   }
+  // Agent deposits are approval-aware: only /api/agent/approvals/:id/confirm
+  // may submit them, so the approval is checked and consumed exactly once.
+  // The generic route must never fund one behind the approval's back.
+  if (pending.action === 'agent_deposit') {
+    throw new ApiError(409, 'AGENT_DEPOSIT_REQUIRES_CONFIRM', 'This deposit must be confirmed through the agent approval it belongs to.');
+  }
   if (pending.status === 'submitted' || pending.status === 'confirmed') {
     // Idempotent replay: same answer, no second call to Trustless Work.
     return res.status(200).json(replayBody(pending, txHash));

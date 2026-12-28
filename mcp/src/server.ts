@@ -6,6 +6,7 @@ import { registerEscrowDiagnosticsTools } from './tools/escrow-diagnostics.js';
 import { registerEscrowTools } from './tools/escrow.js';
 import { registerHasuraTools } from './tools/hasura.js';
 import { registerHealthTools } from './tools/health.js';
+import { registerHotelTools } from './tools/hotels.js';
 
 /**
  * Builds the SafeTrust MCP server with every tool and resource it ships.
@@ -23,6 +24,7 @@ export function createSafeTrustServer() {
   registerEscrowTools(server);
   registerEscrowDiagnosticsTools(server);
   registerApartmentTools(server);
+  registerHotelTools(server);
   registerHasuraTools(server);
   registerHealthTools(server);
 
