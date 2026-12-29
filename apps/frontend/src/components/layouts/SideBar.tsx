@@ -1,5 +1,6 @@
 "use client";
 
+import { forwardRef, type ComponentPropsWithoutRef } from "react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -23,6 +24,17 @@ interface SideBarProps {
   onClose?: () => void;
   variant?: "drawer" | "permanent";
 }
+
+/**
+ * The link text already names it, so drop the tooltip's description: otherwise
+ * the label is announced twice. Radix merges aria-describedby and ignores an
+ * undefined override, so the link itself has to discard it.
+ */
+const NavLink = forwardRef<HTMLAnchorElement, ComponentPropsWithoutRef<typeof Link>>(
+  function NavLink({ "aria-describedby": _describedBy, ...props }, ref) {
+    return <Link ref={ref} {...props} />;
+  },
+);
 
 export function SideBar({
   className,
@@ -62,9 +74,8 @@ export function SideBar({
               const active = isActive(pathname, item, navItems);
               return (
                 <Tooltip key={item.href}>
-                  {/* The link text already names it: don't announce the label twice. */}
-                  <TooltipTrigger asChild aria-describedby={undefined}>
-                    <Link
+                  <TooltipTrigger asChild>
+                    <NavLink
                       href={item.href}
                       onClick={onClose}
                       aria-current={active ? "page" : undefined}
@@ -91,7 +102,7 @@ export function SideBar({
                           </span>
                         </span>
                       )}
-                    </Link>
+                    </NavLink>
                   </TooltipTrigger>
                   {/* Portalled, or the scrolling rail would clip it. Only the icon-only md rail needs it. */}
                   <TooltipContent

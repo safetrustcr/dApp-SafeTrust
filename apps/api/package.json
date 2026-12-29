@@ -21,9 +21,6 @@
     "firebase-admin": "^14.7.0",
     "@safetrust/types": "workspace:*",
     "@stellar/stellar-sdk": "^17.5.0",
-    "@x402/core": "^2.0.0",
-    "@x402/express": "^2.0.0",
-    "@x402/stellar": "^2.0.0",
     "ws": "^8.23.4"
   },
   "devDependencies": {
