@@ -5,6 +5,7 @@ import { restoreEnv, setEnv } from '../helpers/env.js';
 afterEach(restoreEnv);
 
 it('defaults to a well-formed Stellar issuer address', () => {
-  setEnv({ USDC_TRUSTLINE_ADDRESS: undefined, NEXT_PUBLIC_USDC_ADDRESS: undefined });
+  // Blank, not undefined: config treats both as unset, but mcp/.env would fill in undefined.
+  setEnv({ USDC_TRUSTLINE_ADDRESS: ' ', NEXT_PUBLIC_USDC_ADDRESS: ' ' });
   expect(usdcAddress()).toMatch(/^G[A-Z2-7]{55}$/);
 });
