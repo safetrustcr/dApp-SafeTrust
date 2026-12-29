@@ -17,7 +17,7 @@
     "@stellar/stellar-sdk": "^17.5.0",
     "dotenv": "^16.3.1",
     "eslint": "^8.57.1",
-    "eslint-config-next": "14.2.x",
+    "eslint-config-next": "15.5.x",
     "firebase-admin": "^14.7.0",
     "tsx": "^4.23.16",
     "turbo": "^2.11.17",
