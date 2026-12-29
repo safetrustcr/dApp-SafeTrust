@@ -1,5 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { getAuth } from 'firebase-admin/auth';
+import { isAgentToken } from '../../middleware/require-actor.js';
 import { assertContractParticipant, EscrowAccessError } from '../../services/escrow-authz.js';
 import { escrowStatusStreamHandler } from './status-stream.handler.js';
 
@@ -22,6 +23,9 @@ async function authenticateStream(req: StreamRequest, res: Response, next: NextF
   if (!token) return res.status(401).json({ error: 'Sign in first.' });
   try {
     const decoded = await getAuth().verifyIdToken(token);
+    if (isAgentToken(decoded)) {
+      return res.status(403).json({ code: 'AGENT_SESSION_FORBIDDEN', error: 'An agent session cannot use this route' });
+    }
     req.user = { uid: decoded.uid };
     return next();
   } catch {

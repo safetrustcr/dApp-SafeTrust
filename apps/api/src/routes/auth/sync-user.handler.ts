@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { getAuth } from 'firebase-admin/auth';
 
 import { ensureUserRole, syncUserProfile } from '../../services/user-provisioning.js';
+import { isAgentToken } from '../../middleware/require-actor.js';
 import { ensureHotelUser } from '../../services/hotel-provisioning.js';
 
 interface SyncUserBody {
@@ -45,6 +46,9 @@ export const syncUserHandler = async (
 
   try {
     const decodedToken = await getAuth().verifyIdToken(authHeader.slice('Bearer '.length));
+    if (isAgentToken(decodedToken)) {
+      return res.status(403).json({ code: 'AGENT_SESSION_FORBIDDEN', error: 'An agent session cannot use this route' });
+    }
     if (!decodedToken.email) {
       return res.status(400).json({ error: 'Token must contain a valid email address' });
     }

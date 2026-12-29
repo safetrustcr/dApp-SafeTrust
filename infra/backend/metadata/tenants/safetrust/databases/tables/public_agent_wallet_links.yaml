@@ -1,0 +1,5 @@
+# Tracked for apps/api (admin secret) only; no role permissions, so neither a
+# guest nor an agent can read or change links directly through Hasura.
+table:
+  name: agent_wallet_links
+  schema: public

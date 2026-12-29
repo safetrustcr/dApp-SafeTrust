@@ -33,7 +33,7 @@ import hotelReservationsRouter from './routes/hotels/reservations.route.js';
 import walletAuthRouter from './routes/auth/wallet-auth.route.js';
 import { isTestnet } from './services/wallet-readiness.js';
 import bidsRouter from './routes/bids/bids.route.js';
-import agentWalletsRouter from './routes/agent/agent.route.js';
+import agentWalletsRouter from './routes/agent/wallets.route.js';
 import agentBookingsRouter from './routes/bookings/agent-bookings.route.js';
 import agentApprovalsRouter from './routes/agent/approvals.route.js';
 import agentLimitsRouter from './routes/agent/limits.route.js';
@@ -100,7 +100,7 @@ export function createApp(): express.Express {
   // Bid / rental offer routes
   app.use('/api/bids', bidsRouter);
 
-  // Agent routes (#652): approvals, spending limits, activity.
+  // Agent routes (#650, #652): approvals, spending limits, activity, wallet links.
   // The backend mounts these under /api/v1/agent/*; the dApp uses /api/agent/*.
   app.use('/api/agent', agentApprovalsRouter);
   app.use('/api/agent', agentLimitsRouter);

@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import { ApiError } from '../../http/api-error.js';
 
 export type AgentRequest = Request & {
-  user?: { uid: string; actor?: 'user' | 'agent'; agent_wallet?: string };
+  user?: { uid: string; actor?: 'user' | 'agent'; agentWallet?: string };
   tenant?: string;
 };
 
@@ -26,18 +26,22 @@ export function requireAgentSession(req: AgentRequest): { uid: string; agentWall
   if (req.user?.actor !== 'agent') {
     throw new ApiError(403, 'AGENT_SESSION_REQUIRED', 'Only an agent session can perform this action.');
   }
-  const agentWallet = req.user.agent_wallet;
+  const agentWallet = req.user.agentWallet;
   if (!agentWallet) {
-    throw new ApiError(403, 'AGENT_WALLET_MISSING', 'The agent session has no agent_wallet claim.');
+    throw new ApiError(403, 'AGENT_WALLET_MISSING', 'The agent session has no agent wallet.');
   }
   return { uid, agentWallet };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function requireApprovalId(value: unknown): string {
+export function requireUuid(value: unknown, code: string, name: string): string {
   if (typeof value !== 'string' || !UUID_RE.test(value)) {
-    throw new ApiError(400, 'INVALID_APPROVAL_ID', 'Approval id must be a UUID.');
+    throw new ApiError(400, code, `${name} must be a UUID.`);
   }
   return value;
+}
+
+export function requireApprovalId(value: unknown): string {
+  return requireUuid(value, 'INVALID_APPROVAL_ID', 'Approval id');
 }

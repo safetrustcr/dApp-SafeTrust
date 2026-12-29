@@ -28,14 +28,44 @@ An agent session can **never**:
 - `PUT` (change) the guest's spending limits, or
 - confirm a deposit.
 
-Those actions require a user session. This is enforced server-side from the
+Those actions require a user session. More generally, an agent session may only
+use an explicit allow list (`apps/api/src/middleware/require-actor.ts`): creating
+and reading approval requests, reading limits, and the `/api/v1/bookings` routes.
+Every other route answers 403. This is enforced server-side from the
 actor claim, not by hiding UI: an agent presenting a valid session for the
 right guest still gets refused.
+
+## Linking an agent wallet (#650)
+
+1. The guest calls `POST /api/agent/wallets/challenge` with `wallet_address` and
+   gets a SEP-10 `transaction` and its `network_passphrase`.
+2. The **agent's wallet** signs that transaction.
+3. The guest sends it to `POST /api/agent/wallets` as `signed_transaction`, with
+   the same `wallet_address` and an optional `label`.
+4. The agent signs in through `/api/auth/wallet/challenge` and `/verify`, and
+   exchanges the custom token with Firebase as usual.
+
+The link challenge has its own SEP-10 home domain (`agent-link.<domain>`) and a
+memo derived from the guest's uid, so it cannot be used to sign in, a sign-in
+signature cannot be used to link, and no other account can use it. A wallet
+registered to a person in `user_wallets` cannot be linked.
+
+**The agent's token never carries the guest's uid.** Hasura and Firebase accept
+ID tokens directly, so such a token would have the guest's full rights outside
+this API. The token holds the agent's own uid with the claims `actor: 'agent'`
+and `wallet`; `apps/api` finds the guest through the active link on each request.
+
+After a revoke the agent's next request returns 401. Links are cached for at most
+60 seconds, which only matters when another API instance handled the revoke.
 
 ## Routes
 
 | Method | Path | Actor | Description |
 |---|---|---|---|
+| `POST` | `/api/agent/wallets/challenge` | **user only** | Get the transaction an agent wallet signs to be linked |
+| `POST` | `/api/agent/wallets` | **user only** | Link the agent wallet with the signed transaction |
+| `GET` | `/api/agent/wallets` | **user only** | List the guest's active agent wallets |
+| `DELETE` | `/api/agent/wallets/:id` | **user only** | Revoke a link |
 | `POST` | `/api/agent/approvals` | agent | Create a deposit approval request for an engagement; amounts are taken from the escrow, not the request body |
 | `GET` | `/api/agent/approvals` | **user only** | List the guest's approval requests |
 | `GET` | `/api/agent/approvals/:id` | user, agent | Fetch one approval request (a lapsed pending/approved request reads as `expired`) |

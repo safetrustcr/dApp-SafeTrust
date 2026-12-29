@@ -21,3 +21,4 @@
 - "!include public_agent_approval_requests.yaml"
 - "!include public_agent_spending_limits.yaml"
 - "!include public_agent_payments.yaml"
+- "!include public_agent_wallet_links.yaml"
