@@ -14,7 +14,7 @@
   "dependencies": {
     "@apollo/client": "^3.14.1",
     "@safetrust/types": "workspace:*",
-    "@creit.tech/stellar-wallets-kit": "^2.8.0",
+    "@creit.tech/stellar-wallets-kit": "^1.9.5",
     "@pollar/core": "^0.12.0",
     "@pollar/react": "^0.12.0",
     "@radix-ui/react-alert-dialog": "^1.2.7",
