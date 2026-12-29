@@ -53,7 +53,12 @@ export function isUniqueViolation(error: unknown): boolean {
   if (!(error instanceof HasuraRequestError)) {
     return false;
   }
-  return Boolean(error.details?.some((detail) => detail.extensions?.code === 'unique_violation'));
+  // Hasura reports every constraint as `constraint-violation`, foreign keys
+  // included; only the message says which kind it was.
+  return Boolean(error.details?.some((detail) =>
+    detail.extensions?.code === 'unique_violation' ||
+    (detail.extensions?.code === 'constraint-violation' && /^uniqueness violation/i.test(detail.message)),
+  ));
 }
 
 /**
