@@ -35,7 +35,7 @@ gantt
 | TypeScript migration (sync-user, activate-wallet) | 🔄 in progress |
 | docs/ folder (SCF requirement) | 🔄 in progress |
 | Pollar embedded wallet | 🔄 in progress |
-| x402 protocol | ⏳ Phase 2 |
+| x402 protocol | ✅ backend ([details](../stellar/x402.md)); dApp screens use demo data |
 
 ## Phase 2 — Agentic payments
 
