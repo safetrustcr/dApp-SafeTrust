@@ -1,48 +1,31 @@
 import { Router } from 'express';
+import { authenticateFirebase } from '../../middleware/auth.middleware.js';
 
-export const agentRouter = Router();
+/**
+ * Agent wallet links — not implemented yet, so every route answers 501.
+ *
+ * Never answer 200 here before the work is real: a revoke that reports success
+ * without revoking anything would leave a guest believing an agent lost access.
+ * Approvals, limits and activity have their own routers in this folder.
+ */
+const router = Router();
 
-agentRouter.post('/wallets/challenge', (_req, res) => {
-  res.status(501).json({
-    error: 'not_implemented',
-    message: 'Agent wallet challenge signing must be completed by the authenticated wallet.',
-  });
+const notImplemented = {
+  error: 'not_implemented',
+  message: 'Agent wallet links are not available yet.',
+};
+
+router.post('/wallets/challenge', authenticateFirebase, (_req, res) => {
+  res.status(501).json(notImplemented);
+});
+router.post('/wallets', authenticateFirebase, (_req, res) => {
+  res.status(501).json(notImplemented);
+});
+router.get('/wallets', authenticateFirebase, (_req, res) => {
+  res.status(501).json(notImplemented);
+});
+router.delete('/wallets/:id', authenticateFirebase, (_req, res) => {
+  res.status(501).json(notImplemented);
 });
 
-agentRouter.post('/wallets', (_req, res) => {
-  res.status(501).json({ error: 'not_implemented' });
-});
-
-agentRouter.get('/wallets', (_req, res) => {
-  res.status(200).json({ wallets: [] });
-});
-
-agentRouter.delete('/wallets/:id', (req, res) => {
-  res.status(200).json({ id: req.params.id, status: 'revoked' });
-});
-
-agentRouter.get('/activity', (_req, res) => {
-  res.status(200).json({ items: [] });
-});
-
-agentRouter.get('/approvals', (_req, res) => {
-  res.status(200).json({ items: [] });
-});
-
-agentRouter.get('/approvals/:id', (req, res) => {
-  res.status(404).json({ error: 'approval_not_found', id: req.params.id });
-});
-
-agentRouter.post('/approvals/:id/decline', (req, res) => {
-  res.status(404).json({ error: 'approval_not_found', id: req.params.id });
-});
-
-agentRouter.get('/limits', (_req, res) => {
-  res.status(200).json({ limits: null });
-});
-
-agentRouter.put('/limits', (_req, res) => {
-  res.status(501).json({ error: 'not_implemented' });
-});
-
-export default agentRouter;
+export default router;

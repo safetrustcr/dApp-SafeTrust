@@ -40,6 +40,10 @@ function installHasura(options: { completedReplay?: { route: string; body: unkno
   const { calls } = stubFetch(async (call) => {
     // Anything that is not Hasura (the MCP client calling the in-process API)
     // has to reach the real server on 127.0.0.1.
+    // The MCP test-user sign-in: hand back a token the API will refuse.
+    if (call.url.startsWith('https://identitytoolkit.googleapis.com/')) {
+      return jsonResponse({ idToken: 'rejected-id-token', refreshToken: 'refresh', expiresIn: '3600' });
+    }
     if (!call.url.startsWith('http://hasura.test/v1/graphql')) {
       return realFetch(call.url, {
         method: call.method,
@@ -246,16 +250,22 @@ describe('POST /api/escrow/fund', () => {
 
 describe('MCP → apps/api contract', () => {
   it('relays the route 401 instead of pretending the action succeeded', async () => {
-    open = await bootTestClient({ SAFETRUST_API_URL: baseUrl });
+    open = await bootTestClient({
+      SAFETRUST_API_URL: baseUrl,
+      SAFETRUST_MCP_ALLOW_MUTATIONS: 'true',
+      SAFETRUST_MCP_FIREBASE_API_KEY: 'test-firebase-key',
+      SAFETRUST_MCP_TEST_EMAIL: 'guest@example.com',
+      SAFETRUST_MCP_TEST_PASSWORD: 'test-password',
+    });
 
     const result = await open.client.callTool({
       name: 'fund-escrow',
-      arguments: { contractId: 'CABC', signer: TENANT, amount: 10 },
+      arguments: { engagementId: 'rental:apartment-1:guest-1' },
     });
 
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain(
-      'Fund failed (HTTP 401): Missing or malformed Bearer token',
+      'Fund failed (HTTP 401): Invalid or expired Firebase token',
     );
   });
 });

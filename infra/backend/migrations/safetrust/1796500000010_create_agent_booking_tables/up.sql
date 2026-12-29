@@ -59,23 +59,6 @@ CREATE TABLE IF NOT EXISTS public.agent_wallet_links (
 CREATE UNIQUE INDEX IF NOT EXISTS agent_wallet_links_active_address
   ON public.agent_wallet_links (wallet_address) WHERE status = 'active';
 
-CREATE TABLE IF NOT EXISTS public.agent_approval_requests (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id text NOT NULL,
-  guest_id text NOT NULL,
-  agent_wallet text NOT NULL,
-  action text NOT NULL,
-  payload jsonb NOT NULL DEFAULT '{}'::jsonb,
-  status text NOT NULL DEFAULT 'pending',
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS public.agent_spending_limits (
-  tenant_id text NOT NULL,
-  guest_id text NOT NULL,
-  agent_wallet text NOT NULL,
-  daily_limit text NOT NULL,
-  booking_limit text NOT NULL,
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (tenant_id, guest_id, agent_wallet)
-);
+-- agent_approval_requests and agent_spending_limits already exist: they belong to
+-- 1795600000000_agent_approvals_limits_activity, so this migration must not
+-- create them here or drop them in down.sql.

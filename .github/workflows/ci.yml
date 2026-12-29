@@ -3,9 +3,11 @@ name: CI Check
 on:
   pull_request:
     branches:
+      - main
       - consolidation-pattern
   push:
     branches:
+      - main
       - consolidation-pattern
 
 permissions:
