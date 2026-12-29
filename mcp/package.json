@@ -30,7 +30,7 @@
     "express": "^4.22.2",
     "firebase-admin": "^14.7.0",
     "tsx": "^4.23.16",
-    "typescript": "^5.7.3",
+    "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   },
   "bin": {
