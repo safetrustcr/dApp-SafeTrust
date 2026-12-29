@@ -1,7 +1,10 @@
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import { getAuth } from 'firebase-admin/auth';
+import { resolveAgentWalletLink } from '../services/agent-wallet-links.js';
+import { isAgentRouteAllowed, isAgentToken } from './require-actor.js';
 
 export type AuthenticatedUser = {
+  /** The account being acted on: for an agent session, the guest who linked it. */
   uid: string;
   email: string | undefined;
   /** Firebase's email_verified claim; required before matching accounts by email. */
@@ -15,8 +18,8 @@ export type AuthenticatedUser = {
    * approve, decline, confirm a deposit, or change limits.
    */
   actor: 'user' | 'agent';
-  /** The agent's own Stellar wallet (agent sessions only), from its claim. */
-  agent_wallet?: string;
+  /** The agent's own Stellar wallet (agent sessions only), from its verified claim. */
+  agentWallet?: string;
 };
 
 export interface AuthenticatedRequest extends Request {
@@ -44,6 +47,47 @@ const isFirebaseConfigError = (error: unknown): boolean => {
   );
 };
 
+/**
+ * Agent sessions (#650). The token belongs to the agent's own Firebase account
+ * and never to the guest's: Hasura and Firebase accept ID tokens directly, so a
+ * token with the guest's uid would carry the guest's full rights past this API.
+ * The guest is resolved from the active link on every request instead, which is
+ * also what makes a revoked link stop working.
+ */
+async function authenticateAgent(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+  wallet: unknown,
+): Promise<void> {
+  let link: Awaited<ReturnType<typeof resolveAgentWalletLink>> = null;
+  if (typeof wallet === 'string' && wallet) {
+    try {
+      link = await resolveAgentWalletLink(wallet);
+    } catch (error) {
+      console.error('[auth] agent wallet link lookup failed:', error instanceof Error ? error.message : 'unknown error');
+      res.status(503).json({ code: 'AGENT_LINK_UNAVAILABLE', error: 'Unable to verify the agent session' });
+      return;
+    }
+  }
+  if (!link) {
+    res.status(401).json({ code: 'AGENT_LINK_INACTIVE', error: 'This agent wallet is not linked to an account' });
+    return;
+  }
+  if (!isAgentRouteAllowed(req.method, req.originalUrl)) {
+    res.status(403).json({ code: 'AGENT_SESSION_FORBIDDEN', error: 'An agent session cannot use this route' });
+    return;
+  }
+  (req as AuthenticatedRequest).user = {
+    uid: link.user_id,
+    email: undefined,
+    role: 'guest',
+    actor: 'agent',
+    agentWallet: wallet as string,
+  };
+  next();
+}
+
 export const authenticateFirebase: RequestHandler = async (
   req: Request,
   res: Response,
@@ -60,13 +104,16 @@ export const authenticateFirebase: RequestHandler = async (
 
   try {
     const decoded = await getAuth().verifyIdToken(idToken, true);
+    if (isAgentToken(decoded)) {
+      await authenticateAgent(req, res, next, decoded.wallet);
+      return;
+    }
     (req as AuthenticatedRequest).user = {
       uid: decoded.uid,
       email: decoded.email,
       email_verified: decoded.email_verified,
       role: 'guest', // placeholder; only requireAdmin upgrades it, after a DB check
-      actor: decoded.actor === 'agent' ? 'agent' : 'user',
-      agent_wallet: typeof decoded.agent_wallet === 'string' ? decoded.agent_wallet : undefined,
+      actor: 'user',
     };
     next();
   } catch (error: unknown) {

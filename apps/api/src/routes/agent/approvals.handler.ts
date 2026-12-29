@@ -24,7 +24,7 @@ async function loadOwned(req: AgentRequest, id: string): Promise<ApprovalRow> {
   const row = await getApprovalById(id);
   if (!row) throw new ApiError(404, 'APPROVAL_NOT_FOUND', 'Approval request not found.');
   const isOwner = row.user_id === uid;
-  const isRequestingAgent = req.user?.actor === 'agent' && row.agent_wallet === req.user.agent_wallet;
+  const isRequestingAgent = req.user?.actor === 'agent' && row.agent_wallet === req.user.agentWallet;
   if (!isOwner && !isRequestingAgent) {
     throw new ApiError(403, 'APPROVAL_FORBIDDEN', 'This approval request belongs to another guest.');
   }

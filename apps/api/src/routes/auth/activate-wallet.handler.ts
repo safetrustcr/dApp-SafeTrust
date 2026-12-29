@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { getAuth }                 from 'firebase-admin/auth';
 import { executeGraphQL }          from '../../lib/hasura.js';
+import { isAgentToken }            from '../../middleware/require-actor.js';
 import { syncHotelWallet }         from '../../services/hotel-provisioning.js';
 
 const POLLAR_VERIFY_URL = 'https://server.api.pollar.xyz/v1/tokens/verify';
@@ -53,6 +54,10 @@ export const activateWalletHandler = async (
       decodedToken = await getAuth().verifyIdToken(idToken);
     } catch {
       return res.status(401).json({ error: 'Invalid or expired Firebase token' });
+    }
+
+    if (isAgentToken(decodedToken)) {
+      return res.status(403).json({ code: 'AGENT_SESSION_FORBIDDEN', error: 'An agent session cannot use this route' });
     }
 
     const uid = decodedToken.uid;

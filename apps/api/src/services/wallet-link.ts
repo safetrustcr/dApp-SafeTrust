@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Keypair, WebAuth } from '@stellar/stellar-sdk';
 import { networkPassphraseFromEnv } from '../lib/stellar-xdr.js';
 import { createSep10Challenge, getSep10Config, verifySep10Challenge, type HorizonAccount, type Sep10Config } from './sep10-auth.js';
@@ -33,13 +34,50 @@ export function createWalletLinkChallenge(address: string): { transaction: strin
 
 /** True when `signedChallenge` proves control of `address`. Throws if Horizon cannot answer. */
 export async function provesWalletOwnership(address: string, signedChallenge: string): Promise<boolean> {
+  return provesOwnership(address, signedChallenge, walletLinkConfig(), null);
+}
+
+/**
+ * Agent links (#650) use their own SEP-10 home domain, which is part of what the
+ * wallet signs: a sign-in or sync-wallet signature cannot link an agent, and an
+ * agent-link signature cannot sign in.
+ */
+function agentLinkConfig(): Sep10Config {
   const config = walletLinkConfig();
+  return { ...config, homeDomain: `agent-link.${config.homeDomain}` };
+}
+
+/** Ties a challenge to one guest, so no other account can use the signature. */
+function guestMemo(uid: string): string {
+  return createHash('sha256').update(uid).digest().readBigUInt64BE().toString();
+}
+
+export function createAgentLinkChallenge(address: string, uid: string): { transaction: string; networkPassphrase: string } {
+  const config = agentLinkConfig();
+  return {
+    transaction: createSep10Challenge(address, config, guestMemo(uid)),
+    networkPassphrase: config.networkPassphrase,
+  };
+}
+
+/** True when `address` signed an agent-link challenge issued for this guest. Throws if Horizon cannot answer. */
+export async function provesAgentWalletOwnership(address: string, signedChallenge: string, uid: string): Promise<boolean> {
+  return provesOwnership(address, signedChallenge, agentLinkConfig(), guestMemo(uid));
+}
+
+async function provesOwnership(
+  address: string,
+  signedChallenge: string,
+  config: Sep10Config,
+  expectedMemo: string | null,
+): Promise<boolean> {
   const server = config.serverKeypair.publicKey();
   try {
-    const { clientAccountID } = WebAuth.readChallengeTx(
+    const { clientAccountID, memo } = WebAuth.readChallengeTx(
       signedChallenge, server, config.networkPassphrase, config.homeDomain, config.webAuthDomain,
     );
     if (clientAccountID !== address) return false;
+    if (expectedMemo !== null && memo !== expectedMemo) return false;
   } catch {
     return false;
   }

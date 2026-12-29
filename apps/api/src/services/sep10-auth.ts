@@ -44,7 +44,7 @@ export function getSep10Config(env: NodeJS.ProcessEnv = process.env): Sep10Confi
   };
 }
 
-export function createSep10Challenge(address: string, config: Sep10Config): string {
+export function createSep10Challenge(address: string, config: Sep10Config, memo?: string): string {
   try {
     Keypair.fromPublicKey(address);
   } catch {
@@ -58,6 +58,7 @@ export function createSep10Challenge(address: string, config: Sep10Config): stri
     300,
     config.networkPassphrase,
     config.webAuthDomain,
+    memo,
   );
 }
 
