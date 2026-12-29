@@ -59,6 +59,35 @@ jobs:
         env:
           HASURA_ADMIN_SECRET: "placeholder_admin_secret"
 
+  # `next build` does not run the tests: a react/react-dom mismatch once passed
+  # the build while 40 test files failed to load.
+  test:
+    name: Test ${{ matrix.package }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ["@safetrust/web", "@safetrust/api"]
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.5.1
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Frozen, so a package.json change without its lockfile fails here.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run tests
+        run: pnpm exec turbo run test --filter=${{ matrix.package }}
+
   mcp-trust-boundary:
     name: MCP trust boundary docs
     runs-on: ubuntu-24.04
