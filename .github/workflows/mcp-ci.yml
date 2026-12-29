@@ -5,6 +5,7 @@ name: MCP tests
 on:
   pull_request:
     branches:
+      - main
       - consolidation-pattern
     paths:
       - 'mcp/**'
@@ -16,6 +17,7 @@ on:
       - '.github/workflows/mcp-ci.yml'
   push:
     branches:
+      - main
       - consolidation-pattern
     paths:
       - 'mcp/**'

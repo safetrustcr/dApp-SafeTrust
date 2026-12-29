@@ -3,11 +3,8 @@ import { Router } from 'express';
 export const agentBookingsRouter = Router();
 
 agentBookingsRouter.post('/hold', (_req, res) => {
-  res.setHeader('PAYMENT-REQUIRED', JSON.stringify({
-    x402Version: 2,
-    accepts: [{ scheme: 'stellar', amount: '50000', extra: { areFeesSponsored: false } }],
-  }));
-  res.status(402).json({ error: 'payment_required' });
+  // No 402 until settlement exists: a challenge invites an agent to sign a payment.
+  res.status(501).json({ error: 'not_implemented', message: 'x402 hold route pending settlement integration' });
 });
 
 agentBookingsRouter.post('/', (_req, res) => {

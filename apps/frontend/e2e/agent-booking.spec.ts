@@ -29,8 +29,9 @@ test.describe("Agent booking (testnet)", () => {
     const backendDir = process.env.AGENT_BACKEND_DIR ?? path.resolve(repoRoot, "..", "backend-SafeTrust");
     const agentCommand = process.env.AGENT_COMMAND ?? 'pnpm --filter @safetrust/x402-agent start -- "Villa Arenal Vista"';
 
-    let agentProcess: ChildProcess | null = null;
-    let guest: UserFixture | null = null;
+    // Assigned inside step callbacks, which TypeScript's narrowing cannot see.
+    let agentProcess = null as ChildProcess | null;
+    let guest = null as UserFixture | null;
 
     try {
       await test.step("Start the backend agent with SAFETRUST_API_URL", async () => {
