@@ -63,16 +63,21 @@ req: AuthenticatedRequest & { body: SyncWalletBody; }, res: ApiResponse<SyncWall
   }
 
   try {
-    const { user_wallets: [existing] } = await hasuraRequest<{
+    const { user_wallets: [existing], agent_wallet_links: agentLinks } = await hasuraRequest<{
       user_wallets: Array<{ user_id: string; provider: string }>;
+      agent_wallet_links?: Array<{ id: string }>;
     }>(
       `query WalletOwner($address: String!) {
         user_wallets(where: { wallet_address: { _eq: $address } }, limit: 1) { user_id provider }
+        agent_wallet_links(where: { wallet_address: { _eq: $address }, status: { _eq: "active" } }, limit: 1) { id }
       }`,
       { address: walletAddress },
     );
     if (existing && existing.user_id !== uid) {
       return res.status(409).json({ code: 'WALLET_ALREADY_LINKED', error: 'This wallet is linked to another account.' });
+    }
+    if (!existing && agentLinks?.length) {
+      return res.status(409).json({ code: 'WALLET_IS_AGENT_WALLET', error: 'This wallet is linked as an agent wallet.' });
     }
     if (!existing && !(signedChallenge && await provesWalletOwnership(walletAddress, signedChallenge))) {
       return res.status(403).json({ code: 'WALLET_PROOF_REQUIRED', error: 'Sign the request in your wallet to prove it is yours.' });

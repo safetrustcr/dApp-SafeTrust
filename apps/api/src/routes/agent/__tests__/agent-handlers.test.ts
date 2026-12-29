@@ -120,7 +120,7 @@ async function invoke(handler: Handler, req: Record<string, unknown>) {
   return { res, error };
 }
 
-const agentReq = { user: { uid: 'guest-1', actor: 'agent' as const, agent_wallet: 'GAGENT' }, params: { id: ID } };
+const agentReq = { user: { uid: 'guest-1', actor: 'agent' as const, agentWallet: 'GAGENT' }, params: { id: ID } };
 const guestReq = { user: { uid: 'guest-1', actor: 'user' as const }, params: { id: ID } };
 
 beforeEach(() => vi.clearAllMocks());

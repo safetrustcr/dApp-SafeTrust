@@ -8,6 +8,7 @@ import {
   verifySep10Challenge,
   type HorizonAccount,
 } from '../../services/sep10-auth.js';
+import { findActiveAgentWalletLink } from '../../services/agent-wallet-links.js';
 
 interface ChallengeRequest {
   address?: unknown;
@@ -113,10 +114,13 @@ export async function verifyWalletChallengeHandler(
   }
 
   try {
-    const customToken = await getAuth().createCustomToken(firebaseUidForWallet(address), {
-      walletAddress: address,
-      authProvider: 'stellar',
-    });
+    // A linked agent keeps its own uid; auth.middleware.ts maps it to the guest
+    // on each request. Never mint a token for the guest's uid here.
+    const link = await findActiveAgentWalletLink(address);
+    const customToken = await getAuth().createCustomToken(
+      firebaseUidForWallet(address),
+      link ? { actor: 'agent', wallet: address } : { walletAddress: address, authProvider: 'stellar' },
+    );
     return res.status(200).json({ customToken, address });
   } catch (error) {
     console.error('[auth/wallet/verify] Failed to create Firebase custom token:', error);

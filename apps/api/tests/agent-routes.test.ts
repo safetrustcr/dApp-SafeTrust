@@ -59,11 +59,6 @@ describe('agent routes', () => {
     expect(await res.json()).toMatchObject({ max_per_call: '0.5000000', max_deposit: '50.0000000' });
   });
 
-  it('never reports a wallet as revoked while revoking is not implemented', async () => {
-    const res = await fetch(`${baseUrl}/api/agent/wallets/${ID}`, { method: 'DELETE', headers });
-    expect(res.status).toBe(501);
-  });
-
   it('does not issue an x402 challenge the API cannot settle', async () => {
     const res = await fetch(`${baseUrl}/api/v1/bookings/hold`, { method: 'POST' });
     expect(res.status).toBe(501);

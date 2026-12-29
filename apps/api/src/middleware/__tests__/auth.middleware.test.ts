@@ -47,7 +47,6 @@ describe('authenticateFirebase', () => {
       email: 'a@b.c',
       role: 'guest',
       actor: 'user',
-      agent_wallet: undefined,
     });
   });
 
@@ -66,7 +65,6 @@ describe('authenticateFirebase', () => {
       email: 'a@b.c',
       role: 'guest',
       actor: 'user',
-      agent_wallet: undefined,
     });
   });
 
