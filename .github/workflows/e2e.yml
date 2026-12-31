@@ -46,6 +46,27 @@ jobs:
         with:
           ref: ${{ github.event.inputs.branch || github.ref }}
 
+      - name: Check the required secrets
+        run: >-
+          bash scripts/check-required-env.sh
+          E2E_HASURA_GRAPHQL_URL E2E_HASURA_ADMIN_SECRET TRUSTLESS_WORK_API_KEY
+          E2E_PLATFORM_STELLAR_ADDRESS E2E_RECONCILIATION_SECRET E2E_FIREBASE_PROJECT_ID
+          E2E_FIREBASE_CLIENT_EMAIL E2E_FIREBASE_PRIVATE_KEY E2E_FIREBASE_WEB_API_KEY
+          E2E_GUEST_SECRET E2E_HOST_SECRET E2E_PLATFORM_SECRET
+        env:
+          E2E_HASURA_GRAPHQL_URL: ${{ secrets.E2E_HASURA_GRAPHQL_URL }}
+          E2E_HASURA_ADMIN_SECRET: ${{ secrets.E2E_HASURA_ADMIN_SECRET }}
+          TRUSTLESS_WORK_API_KEY: ${{ secrets.TRUSTLESS_WORK_API_KEY }}
+          E2E_PLATFORM_STELLAR_ADDRESS: ${{ secrets.E2E_PLATFORM_STELLAR_ADDRESS }}
+          E2E_RECONCILIATION_SECRET: ${{ secrets.E2E_RECONCILIATION_SECRET }}
+          E2E_FIREBASE_PROJECT_ID: ${{ secrets.E2E_FIREBASE_PROJECT_ID }}
+          E2E_FIREBASE_CLIENT_EMAIL: ${{ secrets.E2E_FIREBASE_CLIENT_EMAIL }}
+          E2E_FIREBASE_PRIVATE_KEY: ${{ secrets.E2E_FIREBASE_PRIVATE_KEY }}
+          E2E_FIREBASE_WEB_API_KEY: ${{ secrets.E2E_FIREBASE_WEB_API_KEY }}
+          E2E_GUEST_SECRET: ${{ secrets.E2E_GUEST_SECRET }}
+          E2E_HOST_SECRET: ${{ secrets.E2E_HOST_SECRET }}
+          E2E_PLATFORM_SECRET: ${{ secrets.E2E_PLATFORM_SECRET }}
+
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
         with:

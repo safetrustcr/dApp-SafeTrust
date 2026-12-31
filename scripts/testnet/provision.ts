@@ -1,4 +1,4 @@
-import { Asset, BASE_FEE, Horizon, Keypair, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
+import { Asset, BASE_FEE, Horizon, Keypair, Networks, NotFoundError, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { config as loadDotenv } from 'dotenv';
@@ -32,6 +32,8 @@ const walletEnvKeys = {
 const cliFlags = new Set(process.argv.slice(2));
 const checkMode = cliFlags.has('--check');
 const generateMode = cliFlags.has('--generate');
+/** Only the agent booking scenario needs an agent wallet, so it is opt-in. */
+const agentMode = cliFlags.has('--agent');
 
 for (const envPath of [
   envLocalPath,
@@ -74,6 +76,7 @@ function ensureGeneratedSecrets(): void {
   const fileEntries: Record<string, string> = {};
 
   for (const [role, envKey] of Object.entries(walletEnvKeys)) {
+    if (role === 'agent' && !agentMode) continue;
     const current = process.env[envKey]?.trim();
     if (current) {
       process.env[envKey] = current;
@@ -131,8 +134,7 @@ async function ensureAccountReady(publicKey: string, secret: string, server: Hor
   try {
     account = await server.loadAccount(publicKey);
   } catch (error: unknown) {
-    const status = typeof error === 'object' && error && 'status' in error ? Number((error as { status?: number }).status) : 0;
-    if (status !== 404) {
+    if (!(error instanceof NotFoundError)) {
       throw error;
     }
 
@@ -184,7 +186,7 @@ async function ensureTrustline(publicKey: string, secret: string, server: Horizo
   console.log(`[testnet] trustline created for ${formatPublicKey(publicKey)} -> ${testAssetCode}@${issuer}`);
 }
 
-async function ensureTestAssetBalance(publicKey: string, secret: string, server: Horizon.Server, issuer: string): Promise<void> {
+async function ensureTestAssetBalance(label: string, publicKey: string, secret: string, server: Horizon.Server, issuer: string): Promise<void> {
   const account = await ensureAccountReady(publicKey, secret, server);
   const assetBalance = Number(
     account.balances.find((balance) => balance.asset_code === testAssetCode && balance.asset_issuer === issuer)?.balance ?? '0',
@@ -195,7 +197,7 @@ async function ensureTestAssetBalance(publicKey: string, secret: string, server:
   }
 
   throw new Error(
-    `Guest wallet ${formatPublicKey(publicKey)} is missing the ${testAssetCode} balance required for testnet flows (needs >= ${minAssetBalance}).`,
+    `${label} wallet ${formatPublicKey(publicKey)} is missing the ${testAssetCode} balance required for testnet flows (needs >= ${minAssetBalance}).`,
   );
 }
 
@@ -304,7 +306,7 @@ async function ensureUserRole(userId: string, role: string): Promise<void> {
   await hasuraRequest(mutation, { userId, roleId });
 }
 
-async function ensureUserWallet(userId: string, publicKey: string, provider: string, isPrimary: boolean): Promise<void> {
+async function ensureUserWallet(userId: string, publicKey: string, isPrimary: boolean): Promise<void> {
   const mutation = `
     mutation SyncWallet(
       $userId: String!
@@ -342,8 +344,50 @@ async function ensureUserWallet(userId: string, publicKey: string, provider: str
     walletAddress: publicKey,
     chainType: 'STELLAR',
     isPrimary,
-    provider,
+    // valid_wallet_provider accepts only 'external', 'pollar' and 'freighter'.
+    provider: 'external',
   });
+}
+
+/**
+ * Links the agent's wallet to the guest it acts for (#650). It must not go in
+ * user_wallets: apps/api refuses a person's own wallet as an agent wallet.
+ */
+async function ensureAgentWalletLink(guestUserId: string, publicKey: string): Promise<void> {
+  const existing = await hasuraRequest<{
+    agent_wallet_links: Array<{ user_id: string }>;
+    user_wallets: Array<{ id: string }>;
+  }>(
+    `query AgentWallet($address: String!) {
+      agent_wallet_links(where: { wallet_address: { _eq: $address }, status: { _eq: "active" } }, limit: 1) { user_id }
+      user_wallets(where: { wallet_address: { _eq: $address } }, limit: 1) { id }
+    }`,
+    { address: publicKey },
+  );
+
+  if (existing.user_wallets.length > 0) {
+    throw new Error(`Agent wallet ${formatPublicKey(publicKey)} is a user's own wallet. Use a different E2E_AGENT_SECRET.`);
+  }
+
+  const link = existing.agent_wallet_links[0];
+  if (link?.user_id === guestUserId) return;
+  if (link) {
+    throw new Error(`Agent wallet ${formatPublicKey(publicKey)} is linked to another user. Revoke that link first.`);
+  }
+
+  await hasuraRequest(
+    `mutation LinkAgentWallet($object: agent_wallet_links_insert_input!) {
+      insert_agent_wallet_links_one(object: $object) { id }
+    }`,
+    {
+      object: {
+        tenant_id: 'safetrust',
+        user_id: guestUserId,
+        wallet_address: publicKey,
+        label: 'Testnet agent',
+      },
+    },
+  );
 }
 
 async function setupFirebaseUsers(): Promise<Record<string, string>> {
@@ -548,7 +592,7 @@ async function validateProvisioning(checkOnly: boolean): Promise<void> {
   }
 
   const agentSecret = process.env.E2E_AGENT_SECRET;
-  if (agentSecret) {
+  if (agentMode && agentSecret) {
     const agentKeypair = Keypair.fromSecret(agentSecret);
     const agentPublic = agentKeypair.publicKey();
     try {
@@ -604,17 +648,20 @@ async function main(): Promise<void> {
     const platformSecret = process.env.E2E_PLATFORM_SECRET!;
     const issuer = process.env.USDC_TRUSTLINE_ADDRESS!;
 
-    const agentSecret = process.env.E2E_AGENT_SECRET!;
+    const agentSecret = agentMode ? process.env.E2E_AGENT_SECRET! : undefined;
     await ensureAccountReady(Keypair.fromSecret(guestSecret).publicKey(), guestSecret, server);
     await ensureAccountReady(Keypair.fromSecret(hostSecret).publicKey(), hostSecret, server);
     await ensureAccountReady(Keypair.fromSecret(platformSecret).publicKey(), platformSecret, server);
-    await ensureAccountReady(Keypair.fromSecret(agentSecret).publicKey(), agentSecret, server);
     await ensureTrustline(Keypair.fromSecret(guestSecret).publicKey(), guestSecret, server, issuer);
     await ensureTrustline(Keypair.fromSecret(hostSecret).publicKey(), hostSecret, server, issuer);
     await ensureTrustline(Keypair.fromSecret(platformSecret).publicKey(), platformSecret, server, issuer);
-    await ensureTrustline(Keypair.fromSecret(agentSecret).publicKey(), agentSecret, server, issuer);
-    await ensureTestAssetBalance(Keypair.fromSecret(guestSecret).publicKey(), guestSecret, server, issuer);
-    await ensureTestAssetBalance(Keypair.fromSecret(agentSecret).publicKey(), agentSecret, server, issuer);
+    if (agentSecret) {
+      await ensureTrustline(Keypair.fromSecret(agentSecret).publicKey(), agentSecret, server, issuer);
+    }
+    await ensureTestAssetBalance('Guest', Keypair.fromSecret(guestSecret).publicKey(), guestSecret, server, issuer);
+    if (agentSecret) {
+      await ensureTestAssetBalance('Agent', Keypair.fromSecret(agentSecret).publicKey(), agentSecret, server, issuer);
+    }
 
     const firebaseUsers = await setupFirebaseUsers();
     await seedPersistentUsers(firebaseUsers);
@@ -622,12 +669,12 @@ async function main(): Promise<void> {
     const guestAddress = Keypair.fromSecret(guestSecret).publicKey();
     const hostAddress = Keypair.fromSecret(hostSecret).publicKey();
     const platformAddress = Keypair.fromSecret(platformSecret).publicKey();
-    const agentAddress = Keypair.fromSecret(agentSecret).publicKey();
+    const agentAddress = agentSecret ? Keypair.fromSecret(agentSecret).publicKey() : undefined;
 
-    await ensureUserWallet(firebaseUsers.guest, guestAddress, 'testnet-provisioner', true);
-    await ensureUserWallet(firebaseUsers.host, hostAddress, 'testnet-provisioner', true);
-    await ensureUserWallet(firebaseUsers.admin, platformAddress, 'testnet-provisioner', false);
-    await ensureUserWallet(firebaseUsers.guest, agentAddress, 'agent', false);
+    await ensureUserWallet(firebaseUsers.guest, guestAddress, true);
+    await ensureUserWallet(firebaseUsers.host, hostAddress, true);
+    await ensureUserWallet(firebaseUsers.admin, platformAddress, false);
+    if (agentAddress) await ensureAgentWalletLink(firebaseUsers.guest, agentAddress);
 
     const apartmentId = await ensureApartmentForHost(firebaseUsers.host, hostAddress);
 
@@ -635,7 +682,7 @@ async function main(): Promise<void> {
       `guest: ${formatPublicKey(guestAddress)} | uid=${firebaseUsers.guest}`,
       `host: ${formatPublicKey(hostAddress)} | uid=${firebaseUsers.host}`,
       `platform: ${formatPublicKey(platformAddress)} | uid=${firebaseUsers.admin}`,
-      `agent: ${formatPublicKey(agentAddress)} (wallet linked to guest)`,
+      ...(agentAddress ? [`agent: ${formatPublicKey(agentAddress)} (linked to guest as an agent wallet)`] : []),
       `apartment: ${apartmentId}`,
     ];
 

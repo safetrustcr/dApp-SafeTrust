@@ -29,7 +29,7 @@ type TrustlessWorkRequestOptions = {
  *   `unsignedTransaction` (XDR string). `unsignedXdr` is accepted as a
  *   legacy alias by callers.
  * - GET /escrow/{txHash} is NOT part of the testnet Swagger. Escrow lookup by
- *   tx hash goes through the indexer: POST /indexer/update-from-txHash for
+ *   tx hash goes through the indexer: PUT /indexer/update-from-txhash for
  *   registration and the escrow query endpoint for state. getEscrowFromTxHash
  *   now uses the documented read path and warns explicitly when the endpoint
  *   itself is missing (404 with no escrow identifier in the path).
@@ -165,18 +165,18 @@ export function getErrorMessages(source: unknown, fallback: string): string[] {
  * hash exists on-chain even though it wasn't submitted through
  * `/helper/send-transaction` (for example, recovered after a browser crash).
  *
- * Trustless Work exposes `POST /indexer/update-from-txHash` on the Testnet
+ * Trustless Work exposes `PUT /indexer/update-from-txhash` on the Testnet
  * Swagger. This function never throws: failures are logged and swallowed so
  * the caller can continue with the local transition.
  */
 export async function updateIndexerFromTxHash(txHash: string): Promise<void> {
   try {
-    await trustlessWorkRequest<Record<string, unknown>>('/indexer/update-from-txHash', {
-      method: 'POST',
+    await trustlessWorkRequest<Record<string, unknown>>('/indexer/update-from-txhash', {
+      method: 'PUT',
       body: { txHash },
     });
   } catch (err) {
-    console.error('[trustlesswork] update-from-txHash failed', {
+    console.error('[trustlesswork] update-from-txhash failed', {
       txHash,
       message: err instanceof Error ? err.message : String(err),
     });

@@ -300,16 +300,27 @@ the guest approve the deposit on `apps/frontend`.
 
 ### Provisioning
 
-`pnpm testnet:provision` (and `--generate` on first run) now also creates an
-agent wallet (`E2E_AGENT_SECRET`), funds it with testnet XLM, adds the USDC
-trustline, and links it to the guest user. The agent spends 0.12 USDC during
-the run, so keep the agent wallet funded with testnet USDC from
-[faucet.circle.com](https://faucet.circle.com/).
+Add `--agent` to include the agent wallet; without it, the script ignores
+`E2E_AGENT_SECRET`:
+
+```bash
+pnpm testnet:provision --generate --agent   # first time: also creates E2E_AGENT_SECRET
+pnpm testnet:provision --agent              # later runs
+```
+
+It funds the wallet with testnet XLM, adds the USDC trustline and links it to
+the guest in `agent_wallet_links`, as `POST /api/agent/wallets` does (see
+[docs/agent/README.md](agent/README.md)). It isn't added to `user_wallets`: a
+person's own wallet can't act as an agent. The script stops until the agent
+holds at least 1 USDC from [faucet.circle.com](https://faucet.circle.com/); the
+run spends 0.12.
+
+To sign in, the agent needs the three `SEP10_*` settings in `apps/api/.env`.
+`apps/api/.env.example` explains them.
 
 ### Running locally
 
-1. Provision: `pnpm testnet:provision --generate` (first run) then
-   `pnpm testnet:provision`.
+1. Provision the guest, host, platform and agent wallets as above.
 2. Start the stack: `pnpm dev` (api on :3002, web on :3001).
 3. Clone `safetrustcr/backend-SafeTrust` next to this repo (or set
    `AGENT_BACKEND_DIR`).
@@ -359,6 +370,25 @@ One happy path costs about 16 requests and one dispute path about 12.
 explorer links and attaches it to the HTML report as
 `testnet-transactions.md` (`apps/frontend/playwright-report`). Paste one
 happy-path table and one dispute-path table into the PR.
+
+### GitHub secrets
+
+`.github/workflows/e2e.yml` runs these specs every night. It needs the
+repository secrets below (**Settings → Secrets and variables → Actions**), and
+its first step names any that are missing.
+
+| Secret | Value |
+|---|---|
+| `E2E_HASURA_GRAPHQL_URL` *, `E2E_HASURA_ADMIN_SECRET` * | a Hasura that GitHub can reach, not `localhost` |
+| `E2E_FIREBASE_PROJECT_ID` *, `E2E_FIREBASE_CLIENT_EMAIL` *, `E2E_FIREBASE_PRIVATE_KEY` * | the `FIREBASE_*` values from `apps/api/.env` |
+| `E2E_FIREBASE_WEB_API_KEY` | `NEXT_PUBLIC_FIREBASE_API_KEY` |
+| `TRUSTLESS_WORK_API_KEY` | a testnet key |
+| `E2E_PLATFORM_STELLAR_ADDRESS`, `E2E_PLATFORM_SECRET` | the platform wallet's public and secret keys |
+| `E2E_GUEST_SECRET`, `E2E_HOST_SECRET` | the keys in `.env.testnet.local` |
+| `E2E_RECONCILIATION_SECRET` | the value that Hasura's cron sends |
+| `E2E_TEST_PASSWORD` | optional; only if you changed the default password |
+
+\* Also used by the nightly read-only smoke test in `.github/workflows/mcp-ci.yml`.
 
 ## Troubleshooting
 

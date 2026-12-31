@@ -85,8 +85,25 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
+    env:
+      # Shared by the API process and the suite. Same secrets as e2e.yml.
+      HASURA_GRAPHQL_URL: ${{ secrets.E2E_HASURA_GRAPHQL_URL }}
+      HASURA_ADMIN_SECRET: ${{ secrets.E2E_HASURA_ADMIN_SECRET }}
+
     steps:
       - uses: actions/checkout@v5
+
+      - name: Check the required secrets
+        run: >-
+          bash scripts/check-required-env.sh
+          E2E_HASURA_GRAPHQL_URL E2E_HASURA_ADMIN_SECRET
+          E2E_FIREBASE_PROJECT_ID E2E_FIREBASE_CLIENT_EMAIL E2E_FIREBASE_PRIVATE_KEY
+        env:
+          E2E_HASURA_GRAPHQL_URL: ${{ secrets.E2E_HASURA_GRAPHQL_URL }}
+          E2E_HASURA_ADMIN_SECRET: ${{ secrets.E2E_HASURA_ADMIN_SECRET }}
+          E2E_FIREBASE_PROJECT_ID: ${{ secrets.E2E_FIREBASE_PROJECT_ID }}
+          E2E_FIREBASE_CLIENT_EMAIL: ${{ secrets.E2E_FIREBASE_CLIENT_EMAIL }}
+          E2E_FIREBASE_PRIVATE_KEY: ${{ secrets.E2E_FIREBASE_PRIVATE_KEY }}
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -107,11 +124,10 @@ jobs:
       - name: Start API server
         run: pnpm --filter @safetrust/api dev &
         env:
-          DATABASE_URL: ${{ secrets.E2E_DATABASE_URL }}
-          HASURA_GRAPHQL_URL: ${{ secrets.E2E_HASURA_GRAPHQL_URL }}
-          HASURA_ADMIN_SECRET: ${{ secrets.E2E_HASURA_ADMIN_SECRET }}
-          TRUSTLESS_WORK_API_KEY: ${{ secrets.TRUSTLESS_WORK_API_KEY }}
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.E2E_FIREBASE_SERVICE_ACCOUNT }}
+          PORT: '3002'
+          FIREBASE_PROJECT_ID: ${{ secrets.E2E_FIREBASE_PROJECT_ID }}
+          FIREBASE_CLIENT_EMAIL: ${{ secrets.E2E_FIREBASE_CLIENT_EMAIL }}
+          FIREBASE_PRIVATE_KEY: ${{ secrets.E2E_FIREBASE_PRIVATE_KEY }}
 
       - name: Wait for the API
         run: timeout 90 bash -c 'until curl -sf http://localhost:3002/health; do sleep 2; done'
@@ -121,5 +137,3 @@ jobs:
         env:
           MCP_TESTNET_SMOKE: 'true'
           SAFETRUST_API_URL: http://localhost:3002
-          HASURA_GRAPHQL_URL: ${{ secrets.E2E_HASURA_GRAPHQL_URL }}
-          HASURA_ADMIN_SECRET: ${{ secrets.E2E_HASURA_ADMIN_SECRET }}
